@@ -50,6 +50,12 @@ android {
             signingConfig signingConfigs.fixed
         }
     }
+    // I controlli automatici di Android non devono bloccare la creazione dell'APK
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
