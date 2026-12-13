@@ -1,6 +1,7 @@
 # Crea l'APK da solo a ogni modifica della cartella android/ (o a mano da "Actions" → "Run workflow").
-# Link fisso per scaricarlo:
+# Link fissi per scaricarli:
 #   https://github.com/konipowa/taxi-conti/releases/latest/download/TaxiKm.apk
+#   https://github.com/konipowa/taxi-conti/releases/latest/download/TaxiMap.apk
 name: Crea APK
 
 on:
@@ -29,16 +30,20 @@ jobs:
 
       - name: Compila APK
         working-directory: android
-        run: gradle assembleRelease --no-daemon
+        run: gradle assembleKmRelease assembleMapRelease --no-daemon
 
       - name: Rinomina
-        run: cp android/app/build/outputs/apk/release/app-release.apk TaxiKm.apk
+        run: |
+          cp android/app/build/outputs/apk/km/release/app-km-release.apk TaxiKm.apk
+          cp android/app/build/outputs/apk/map/release/app-map-release.apk TaxiMap.apk
 
       - name: Pubblica su Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-${{ github.run_number }}
-          name: Taxi Km — versione ${{ github.run_number }}
-          body: "Scarica **TaxiKm.apk** qui sotto e installalo sul tablet."
+          name: Taxi Km + Taxi Map — versione ${{ github.run_number }}
+          body: "Scarica **TaxiKm.apk** o **TaxiMap.apk** qui sotto e installalo sul tablet."
           make_latest: true
-          files: TaxiKm.apk
+          files: |
+            TaxiKm.apk
+            TaxiMap.apk

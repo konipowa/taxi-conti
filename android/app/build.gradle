@@ -1,7 +1,5 @@
 plugins { id 'com.android.application' }
 
-// Indirizzo della web app che l'APK apre
-def APP_URL = 'https://konipowa.github.io/taxi-conti/'
 
 android {
     namespace 'it.taxiconti.app'
@@ -14,7 +12,25 @@ android {
         // GitHub Actions passa il numero della build: ogni APK nuovo si installa sopra il vecchio
         versionCode (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
         versionName "1.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
-        buildConfigField 'String', 'APP_URL', "\"${APP_URL}\""
+    }
+
+    // Due app dallo stesso progetto: cambia solo l'indirizzo che aprono
+    flavorDimensions 'app'
+    productFlavors {
+        km {
+            dimension 'app'
+            applicationId 'it.taxiconti.app'
+            buildConfigField 'String', 'APP_URL', '"https://konipowa.github.io/taxi-conti/"'
+            buildConfigField 'boolean', 'ALLOW_EXTERNAL', 'false'
+            resValue 'string', 'app_name', 'Taxi Km'
+        }
+        map {
+            dimension 'app'
+            applicationId 'it.taxiconti.map'
+            buildConfigField 'String', 'APP_URL', '"https://taxi-map.netlify.app/"'
+            buildConfigField 'boolean', 'ALLOW_EXTERNAL', 'true'
+            resValue 'string', 'app_name', 'Taxi Map'
+        }
     }
 
     buildFeatures { buildConfig true }

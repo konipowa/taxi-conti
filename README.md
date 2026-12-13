@@ -18,3 +18,7 @@ https://github.com/konipowa/taxi-conti/releases/latest/download/TaxiKm.apk
 
 L'APK apre la web app: grafica e funzioni si aggiornano senza reinstallare.
 Primo avvio sul tablet: il titolare entra, va su **Tablet → Usa questo dispositivo come tablet del taxi**.
+
+Taxi Map (app del cliente su https://taxi-map.netlify.app) viene impacchettata insieme:
+
+https://github.com/konipowa/taxi-conti/releases/latest/download/TaxiMap.apk

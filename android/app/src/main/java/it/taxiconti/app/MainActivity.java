@@ -1,7 +1,11 @@
 package it.taxiconti.app;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.ContentValues;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.webkit.GeolocationPermissions;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -20,7 +24,7 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Taxi Km: apre la web app (indirizzo in app/build.gradle, APP_URL) a tutto schermo.
+ * Taxi Km / Taxi Map: apre la web app (indirizzo in app/build.gradle, APP_URL) a tutto schermo.
  * Grafica e funzioni stanno nella web app: per aggiornarle NON serve rifare l'APK.
  */
 public class MainActivity extends Activity {
@@ -44,13 +48,32 @@ public class MainActivity extends Activity {
         s.setDatabaseEnabled(true);
         s.setTextZoom(100);
 
-        web.setWebChromeClient(new WebChromeClient());   // serve per le finestre di conferma
+        s.setGeolocationEnabled(true);
+
+        web.setWebChromeClient(new WebChromeClient() {
+            // Posizione GPS per le mappe (chiede il permesso la prima volta)
+            @Override
+            public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) {
+                boolean ok = checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED
+                        || checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED;
+                if (!ok) {
+                    requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION,
+                            Manifest.permission.ACCESS_COARSE_LOCATION}, 7);
+                }
+                cb.invoke(origin, true, false);
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             // Si resta sempre dentro l'app: nessun altro sito si può aprire
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
-                String h = r.getUrl().getHost();
-                return h == null || !h.equals(host);
+                Uri u = r.getUrl();
+                String h = u.getHost();
+                if (h != null && h.equals(host)) return false;            // pagine dell'app: ok
+                if (BuildConfig.ALLOW_EXTERNAL) {                          // Taxi Map: navigatore, telefono, ecc.
+                    try { startActivity(new Intent(Intent.ACTION_VIEW, u)); } catch (Exception ignored) { }
+                }
+                return true;                                               // Taxi Km: resta sempre dentro
             }
 
             // Senza internet all'avvio: pagina semplice con tasto Riprova
@@ -61,6 +84,11 @@ public class MainActivity extends Activity {
         });
 
         web.addJavascriptInterface(new Bridge(), "AndroidBridge");
+        // Android chiede il permesso posizione all'avvio solo per Taxi Map
+        if (BuildConfig.ALLOW_EXTERNAL && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 7);
+        }
+
         if (savedInstanceState != null) web.restoreState(savedInstanceState);
         else web.loadUrl(BuildConfig.APP_URL);
     }
@@ -85,7 +113,9 @@ public class MainActivity extends Activity {
     // Tasto Indietro: chiude le finestre dell'app; non esce per sbaglio
     @Override
     public void onBackPressed() {
-        web.evaluateJavascript("window.onAndroidBack ? window.onAndroidBack() : false", value -> { });
+        web.evaluateJavascript("window.onAndroidBack ? window.onAndroidBack() : false", value -> {
+            if (!"true".equals(value) && web.canGoBack()) web.goBack();
+        });
     }
 
     /** Funzioni chiamabili dalla pagina (window.AndroidBridge) */
