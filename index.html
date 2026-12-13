@@ -1,0 +1,590 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0f1115">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="robots" content="noindex">
+<title>Taxi Conti</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ffc629'/%3E%3Cpath d='M18 42a16 16 0 1 1 28 0' fill='none' stroke='%231a1400' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M32 38l9-10' stroke='%231a1400' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{
+  --bg:#0f1115; --panel:#181b22; --panel2:#20242d; --line:#2c313c;
+  --text:#f2f3f5; --muted:#9aa1ad; --accent:#ffc629; --accent-ink:#1a1400;
+  --ok:#3ecf8e; --danger:#ff5a5f; --radius:18px;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;font-size:18px}
+button,input,select{font:inherit;color:inherit}
+input[type=number]::-webkit-outer-spin-button,input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+input[type=number]{-moz-appearance:textfield}
+.hidden{display:none!important}
+.app{max-width:900px;margin:0 auto;padding:20px 20px 40px;display:flex;flex-direction:column;gap:18px}
+
+.top{display:flex;align-items:center;gap:14px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;letter-spacing:.5px;font-size:20px}
+.brand .tag{background:var(--accent);color:var(--accent-ink);padding:4px 10px;border-radius:8px;font-size:16px}
+.spacer{flex:1}
+.net{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:15px}
+.net i{width:12px;height:12px;border-radius:50%;background:var(--ok);display:inline-block}
+.net.off i{background:var(--danger)}
+
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:20px}
+.label{font-size:15px;color:var(--muted);text-transform:uppercase;letter-spacing:1px;margin-bottom:10px;font-weight:600}
+select.big,input.big{width:100%;height:68px;border-radius:14px;border:2px solid var(--line);background:var(--panel2);padding:0 18px;font-size:26px;font-weight:700;outline:none}
+select.big{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='%23ffc629' stroke-width='3'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 18px center;padding-right:54px}
+input.big:focus,select.big:focus{border-color:var(--accent)}
+.km-row{display:flex;align-items:stretch;gap:12px}
+.km-row input{flex:1;font-size:44px;height:96px;text-align:center}
+.unit{display:grid;place-items:center;padding:0 18px;border-radius:14px;background:var(--panel2);border:2px solid var(--line);font-weight:800;font-size:24px;color:var(--muted)}
+.hint{margin-top:10px;color:var(--muted);font-size:16px}
+.quota{display:flex;align-items:center;gap:16px}
+.quota .box{flex:1;background:var(--panel2);border:2px solid var(--line);border-radius:14px;padding:14px 20px}
+.quota .amount{font-size:56px;font-weight:900;line-height:1.05;color:var(--accent);font-variant-numeric:tabular-nums}
+.quota .sub{color:var(--muted);font-size:16px;margin-top:4px}
+.save-btn{width:120px;align-self:stretch;border:none;border-radius:16px;background:var(--accent);color:var(--accent-ink);font-weight:900;font-size:18px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;cursor:pointer}
+.save-btn svg{width:40px;height:40px}
+.save-btn:disabled{opacity:.35}
+.save-btn:active:not(:disabled){transform:scale(.97)}
+
+.list{display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:12px;padding:14px 4px;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:none}
+.row .who{font-weight:700}
+.row .when{color:var(--muted);font-size:15px}
+.row .km{margin-left:auto;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.row .eur{font-weight:800;min-width:96px;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.row .pend{color:var(--accent);font-size:14px;font-weight:700}
+.empty{color:var(--muted);text-align:center;padding:16px}
+
+.toast{visibility:hidden;position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(120px);background:var(--ok);color:#00170d;font-weight:800;padding:16px 26px;border-radius:14px;transition:transform .25s;z-index:50;font-size:18px;max-width:90vw;text-align:center}
+.toast.err{background:var(--danger);color:#fff}
+.toast.show{visibility:visible;transform:translateX(-50%) translateY(0)}
+
+.center{min-height:80vh;display:flex;align-items:center;justify-content:center}
+.login{width:100%;max-width:440px;display:flex;flex-direction:column;gap:14px}
+.login h1{margin:0 0 6px;font-size:26px}
+
+.tabs{display:flex;gap:8px;flex-wrap:wrap}
+.tabs button{flex:1;min-width:110px;height:52px;border-radius:12px;border:1px solid var(--line);background:var(--panel);font-weight:700;cursor:pointer}
+.tabs button.on{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.section{display:none;flex-direction:column;gap:14px}
+.section.on{display:flex}
+.field{display:flex;flex-direction:column;gap:8px}
+.field input,.field select,.inp{height:58px;border-radius:12px;border:2px solid var(--line);background:var(--panel2);padding:0 14px;font-size:20px;outline:none;width:100%}
+.field input:focus,.inp:focus{border-color:var(--accent)}
+.inline{display:flex;gap:10px;align-items:center}
+.inline > *{flex:1}
+.btn{height:56px;border-radius:12px;border:1px solid var(--line);background:var(--panel2);font-weight:800;cursor:pointer;padding:0 18px}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.danger{background:transparent;color:var(--danger);border-color:var(--danger)}
+.btn.small{height:44px;padding:0 14px;flex:0 0 auto}
+.btn:disabled{opacity:.5}
+.switch{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.switch input{width:28px;height:28px;accent-color:var(--accent);flex:0 0 auto}
+.stat{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.stat .card{padding:16px}
+.stat .v{font-size:30px;font-weight:900;font-variant-numeric:tabular-nums}
+.stat .v.pos{color:var(--ok)} .stat .v.neg{color:var(--danger)}
+.note{color:var(--muted);font-size:15px;line-height:1.4}
+.chip{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.chip span{flex:1;font-weight:700}
+.chip.off span{color:var(--muted);text-decoration:line-through}
+.linkbox{word-break:break-all;background:var(--panel2);border:1px dashed var(--accent);border-radius:12px;padding:14px;font-family:ui-monospace,monospace;font-size:15px}
+.err{color:var(--danger);font-weight:700;min-height:22px}
+</style>
+</head>
+<body>
+
+<!-- ===================== CARICAMENTO ===================== -->
+<div id="vLoading" class="center"><div class="note">Caricamento…</div></div>
+
+<!-- ===================== TABLET ===================== -->
+<div id="vTablet" class="app hidden">
+  <div class="top">
+    <div class="brand"><span class="tag">TAXI</span> Registro Km</div>
+    <div class="spacer"></div>
+    <div class="net" id="net"><i></i><span>Online</span></div>
+  </div>
+
+  <div class="card">
+    <div class="label">Conducente</div>
+    <select class="big" id="tDriver"></select>
+  </div>
+
+  <div class="card">
+    <div class="label">Km percorsi</div>
+    <div class="km-row">
+      <input class="big" id="tKm" type="number" inputmode="decimal" min="0" step="1" placeholder="0">
+      <div class="unit">km</div>
+    </div>
+    <div class="hint">Scrivi i km fatti oggi.</div>
+  </div>
+
+  <div class="card">
+    <div class="label">Quota da pagare</div>
+    <div class="quota">
+      <div class="box">
+        <div class="amount" id="tAmount">€ 0,00</div>
+        <div class="sub" id="tRate"></div>
+      </div>
+      <button class="save-btn" id="tSave" disabled>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg>
+        SALVA
+      </button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="label">Ultime registrazioni</div>
+    <div class="list" id="tLast"></div>
+  </div>
+</div>
+
+<div id="vBadToken" class="center hidden"><div class="card login">
+  <h1>Tablet non collegato</h1>
+  <div class="note">Il link di questo tablet non è più valido. Chiedi al titolare il link nuovo (Area titolare → Tablet).</div>
+</div></div>
+
+<!-- ===================== LOGIN TITOLARE ===================== -->
+<div id="vLogin" class="center hidden">
+  <form class="card login" id="loginForm">
+    <div class="brand"><span class="tag">TAXI</span> Area titolare</div>
+    <h1>Accedi</h1>
+    <div class="field"><div class="label">Email</div><input id="lEmail" type="email" autocomplete="username" required></div>
+    <div class="field"><div class="label">Password</div><input id="lPass" type="password" autocomplete="current-password" required></div>
+    <div class="err" id="lErr"></div>
+    <button class="btn primary" id="lBtn">Entra</button>
+  </form>
+</div>
+
+<!-- ===================== TITOLARE ===================== -->
+<div id="vOwner" class="app hidden">
+  <div class="top">
+    <div class="brand"><span class="tag">TAXI</span> Area titolare</div>
+    <div class="spacer"></div>
+    <button class="btn small" id="logout">Esci</button>
+  </div>
+
+  <div class="tabs" id="tabs">
+    <button data-tab="sStorico" class="on">Storico</button>
+    <button data-tab="sPrezzo">Prezzo</button>
+    <button data-tab="sCassa">Cassa benzina</button>
+    <button data-tab="sDrv">Conducenti</button>
+    <button data-tab="sTablet">Tablet</button>
+  </div>
+
+  <!-- Storico -->
+  <div class="section on" id="sStorico">
+    <div class="inline">
+      <select id="hDriver" class="inp"></select>
+      <select id="hPeriod" class="inp">
+        <option value="month">Questo mese</option>
+        <option value="prev">Mese scorso</option>
+        <option value="all">Tutto</option>
+      </select>
+    </div>
+    <div class="stat">
+      <div class="card"><div class="label">Km totali</div><div class="v" id="hKm">0</div></div>
+      <div class="card"><div class="label">Totale quote</div><div class="v" id="hEur">€ 0,00</div></div>
+      <div class="card"><div class="label">Registrazioni</div><div class="v" id="hN">0</div></div>
+    </div>
+    <div class="card"><div class="list" id="hList"></div></div>
+    <button class="btn" id="exportCsv">Esporta in Excel (CSV)</button>
+  </div>
+
+  <!-- Prezzo -->
+  <div class="section" id="sPrezzo">
+    <div class="card" style="display:flex;flex-direction:column;gap:14px">
+      <div class="field">
+        <div class="label">Prezzo ogni 100 km (€)</div>
+        <input id="pRate" type="number" inputmode="decimal" step="0.01" min="0">
+      </div>
+      <div class="note" id="pExample"></div>
+      <button class="btn primary" id="pSave">Salva prezzo</button>
+      <div class="note">Il nuovo prezzo arriva sul tablet entro un minuto. Le registrazioni già fatte restano col prezzo vecchio.</div>
+    </div>
+  </div>
+
+  <!-- Cassa -->
+  <div class="section" id="sCassa">
+    <label class="switch"><span><b>Usa la cassa benzina</b><br><span class="note">Le quote del conducente entrano nella cassa, i rifornimenti escono.</span></span>
+      <input type="checkbox" id="cOn"></label>
+    <div id="cBody" style="display:flex;flex-direction:column;gap:14px">
+      <div class="stat">
+        <div class="card"><div class="label">In cassa</div><div class="v" id="cBal">€ 0,00</div></div>
+        <div class="card"><div class="label">Entrate</div><div class="v pos" id="cIn">€ 0,00</div></div>
+        <div class="card"><div class="label">Rifornimenti</div><div class="v neg" id="cOut">€ 0,00</div></div>
+      </div>
+      <div class="field">
+        <div class="label">Segna un rifornimento</div>
+        <div class="inline">
+          <input id="fAmt" class="inp" type="number" inputmode="decimal" step="0.01" min="0" placeholder="Importo €">
+          <button class="btn primary small" id="fAdd">Aggiungi</button>
+        </div>
+      </div>
+      <div class="field">
+        <div class="label">Saldo di partenza (€)</div>
+        <div class="inline">
+          <input id="cStart" class="inp" type="number" inputmode="decimal" step="0.01">
+          <button class="btn small" id="cStartSave">Salva</button>
+        </div>
+      </div>
+      <div class="card"><div class="label">Movimenti</div><div class="list" id="cList"></div></div>
+    </div>
+  </div>
+
+  <!-- Conducenti -->
+  <div class="section" id="sDrv">
+    <div id="dList" style="display:flex;flex-direction:column;gap:8px"></div>
+    <div class="inline">
+      <input id="dNew" class="inp" placeholder="Nome nuovo conducente" maxlength="60">
+      <button class="btn primary small" id="dAdd">Aggiungi</button>
+    </div>
+    <div class="note">Un conducente disattivato sparisce dal tablet, ma il suo storico resta.</div>
+  </div>
+
+  <!-- Tablet -->
+  <div class="section" id="sTablet">
+    <div class="card" style="display:flex;flex-direction:column;gap:14px">
+      <div class="label">Link del tablet</div>
+      <div class="note">Apri questo link <b>una volta</b> sul tablet della macchina: da lì in poi il tablet resta collegato, senza password, e mostra solo la schermata dei km.</div>
+      <div class="linkbox" id="tLink">…</div>
+      <div class="inline">
+        <button class="btn primary" id="tCopy">Copia link</button>
+        <button class="btn" id="tShare">Condividi</button>
+      </div>
+    </div>
+    <div class="card" style="display:flex;flex-direction:column;gap:14px">
+      <div class="label">Tablet perso o rubato?</div>
+      <div class="note">Crea un link nuovo: quello vecchio smette subito di funzionare. Poi apri il link nuovo sul tablet giusto.</div>
+      <button class="btn danger" id="tRegen">Crea link nuovo</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================= CONFIGURAZIONE ================= */
+const SUPABASE_URL = 'https://dlnkuwijgquibvwyynef.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_hnoKO5qEKvD6V0IUqJTOtg_LO-Mkw4G';
+/* ================================================== */
+
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+const $ = id => document.getElementById(id);
+const eur = n => '€ ' + (Math.round((+n||0)*100)/100).toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2});
+const kmf = n => (Math.round((+n||0)*10)/10).toLocaleString('it-IT');
+const dt = t => new Date(t).toLocaleString('it-IT',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+const esc = s => String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ls = {
+  get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+};
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() :
+  'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return (c==='x'?r:(r&3|8)).toString(16)}));
+
+let tt;
+function toast(msg, isErr){
+  const t=$('toast'); t.textContent=msg; t.classList.toggle('err',!!isErr); t.classList.add('show');
+  clearTimeout(tt); tt=setTimeout(()=>t.classList.remove('show'), isErr?3500:2200);
+}
+function show(id){
+  ['vLoading','vTablet','vBadToken','vLogin','vOwner'].forEach(v=>$(v).classList.toggle('hidden',v!==id));
+}
+
+/* =====================================================
+   MODALITÀ TABLET  (link con ?t=CHIAVE, poi ricordato)
+   ===================================================== */
+const T = {
+  token:null, cfg:ls.get('tx_cfg',{rate:0,drivers:[],last:[]}),
+  queue:ls.get('tx_queue',[]), driver:ls.get('tx_driver',null), online:true
+};
+
+async function startTablet(){
+  show('vTablet');
+  renderTablet();
+  await loadConfig();
+  flushQueue();
+  setInterval(()=>{loadConfig();flushQueue()}, 60000);
+  window.addEventListener('online',()=>{loadConfig();flushQueue()});
+  window.addEventListener('offline',()=>setNet(false));
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){loadConfig();flushQueue()}});
+}
+function setNet(on){
+  T.online=on; $('net').classList.toggle('off',!on);
+  const q=T.queue.length;
+  $('net').querySelector('span').textContent = on ? (q?`Invio in corso (${q})`:'Online') : (q?`Offline · ${q} da inviare`:'Offline');
+}
+async function loadConfig(){
+  const {data,error} = await sb.rpc('tablet_config',{p_token:T.token});
+  if(error){
+    if(String(error.message).includes('invalid_token')){ls.set('tx_token',null);show('vBadToken');return}
+    setNet(false); return;
+  }
+  T.cfg=data; ls.set('tx_cfg',data); setNet(true); renderTablet();
+}
+function renderTablet(){
+  const drv=T.cfg.drivers||[];
+  const sel=$('tDriver'), keep=sel.value||T.driver;
+  sel.innerHTML = drv.length ? drv.map(d=>`<option value="${d.id}">${esc(d.name)}</option>`).join('') : '<option value="">— nessun conducente —</option>';
+  if(keep && drv.some(d=>String(d.id)===String(keep))) sel.value=keep;
+  $('tRate').textContent = eur(T.cfg.rate)+' ogni 100 km';
+  calcTablet();
+  // ultime registrazioni: quelle ancora da inviare + quelle sul server
+  const pend=T.queue.map(q=>({created_at:q.at,driver_name:q.name,km:q.km,amount:q.km*(T.cfg.rate||0)/100,pend:true}));
+  const rows=[...pend.reverse(),...(T.cfg.last||[])].slice(0,5);
+  $('tLast').innerHTML = rows.length ? rows.map(e=>`<div class="row"><div><div class="who">${esc(e.driver_name)}</div><div class="when">${dt(e.created_at)}${e.pend?' · <span class="pend">da inviare</span>':''}</div></div><div class="km">${kmf(e.km)} km</div><div class="eur">${eur(e.amount)}</div></div>`).join('') : '<div class="empty">Ancora nessuna registrazione</div>';
+}
+function calcTablet(){
+  const km=parseFloat($('tKm').value);
+  const ok = km>0 && km<5000 && $('tDriver').value;
+  $('tAmount').textContent = eur(ok ? km*(T.cfg.rate||0)/100 : 0);
+  $('tSave').disabled = !ok;
+}
+$('tKm').addEventListener('input',calcTablet);
+$('tDriver').addEventListener('change',e=>{T.driver=e.target.value;ls.set('tx_driver',T.driver);calcTablet()});
+$('tSave').onclick = ()=>{
+  const km=Math.round(parseFloat($('tKm').value)*10)/10;
+  const sel=$('tDriver'); if(!(km>0)||!sel.value) return;
+  const item={id:uuid(),driver:+sel.value,name:sel.options[sel.selectedIndex].text,km,at:new Date().toISOString()};
+  T.queue.push(item); ls.set('tx_queue',T.queue);
+  $('tKm').value=''; calcTablet(); renderTablet();
+  toast('Salvato ✓  '+eur(km*(T.cfg.rate||0)/100));
+  flushQueue();
+};
+let flushing=false;
+async function flushQueue(){
+  if(flushing||!T.queue.length){setNet(T.online);return}
+  flushing=true;
+  while(T.queue.length){
+    const q=T.queue[0];
+    const {error}=await sb.rpc('tablet_add_entry',{p_token:T.token,p_id:q.id,p_driver:q.driver,p_km:q.km,p_at:q.at});
+    if(error){
+      const m=String(error.message);
+      if(m.includes('invalid_token')){ls.set('tx_token',null);show('vBadToken');break}
+      if(m.includes('invalid_driver')||m.includes('invalid_km')){ // dato non valido: si scarta per non bloccare la coda
+        T.queue.shift(); ls.set('tx_queue',T.queue); toast('Una registrazione non valida è stata scartata',true); continue;
+      }
+      setNet(false); break; // niente connessione: riprova più tardi
+    }
+    T.queue.shift(); ls.set('tx_queue',T.queue);
+  }
+  flushing=false;
+  if(!T.queue.length) await loadConfig(); else renderTablet();
+  setNet(T.online);
+}
+
+/* =====================================================
+   MODALITÀ TITOLARE  (login con email e password)
+   ===================================================== */
+const O = {settings:null, drivers:[], entries:[], fuel:[], device:null};
+
+async function startOwner(){
+  const {data:{session}} = await sb.auth.getSession();
+  if(!session){show('vLogin');return}
+  const {data:isOwner} = await sb.rpc('is_owner');
+  if(!isOwner){
+    show('vLogin'); $('lErr').textContent='Questo account non è abilitato come titolare.';
+    await sb.auth.signOut(); return;
+  }
+  show('vOwner');
+  await loadOwner();
+  setInterval(()=>{if(!document.hidden)loadOwner()}, 30000);
+}
+$('loginForm').onsubmit = async e=>{
+  e.preventDefault(); $('lErr').textContent=''; $('lBtn').disabled=true;
+  const {error}=await sb.auth.signInWithPassword({email:$('lEmail').value.trim(),password:$('lPass').value});
+  $('lBtn').disabled=false;
+  if(error){$('lErr').textContent='Email o password sbagliate';return}
+  startOwner();
+};
+$('logout').onclick = async ()=>{await sb.auth.signOut();location.reload()};
+
+$('tabs').onclick = e=>{
+  const t=e.target.dataset.tab; if(!t) return;
+  document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('on',b.dataset.tab===t));
+  document.querySelectorAll('#vOwner .section').forEach(s=>s.classList.toggle('on',s.id===t));
+};
+
+async function loadOwner(){
+  const [s,d,en,f,dev] = await Promise.all([
+    sb.from('settings').select('*').eq('id',1).single(),
+    sb.from('drivers').select('*').order('name'),
+    sb.from('entries').select('*').order('created_at',{ascending:false}),
+    sb.from('fuel').select('*').order('created_at',{ascending:false}),
+    sb.from('devices').select('*').limit(1).maybeSingle()
+  ]);
+  const err=[s,d,en,f,dev].find(r=>r.error);
+  if(err){toast('Errore di connessione',true);return}
+  O.settings=s.data; O.drivers=d.data; O.entries=en.data; O.fuel=f.data; O.device=dev.data;
+  renderOwner();
+}
+function renderOwner(){
+  // non sovrascrivere i campi mentre il titolare sta scrivendo
+  const a=document.activeElement;
+  if(a!==$('pRate')) $('pRate').value=O.settings.rate;
+  if(a!==$('cStart')) $('cStart').value=O.settings.cassa_start;
+  $('cOn').checked=O.settings.cassa_on;
+  rateExample(); renderHistFilters(); renderHist(); renderCassa(); renderDrivers(); renderTabletLink();
+}
+
+/* Storico */
+function renderHistFilters(){
+  const cur=$('hDriver').value;
+  const names=[...new Set([...O.drivers.map(d=>d.name),...O.entries.map(e=>e.driver_name)])].sort();
+  $('hDriver').innerHTML='<option value="">Tutti i conducenti</option>'+names.map(n=>`<option>${esc(n)}</option>`).join('');
+  if(names.includes(cur)) $('hDriver').value=cur;
+}
+function filtered(){
+  const d=$('hDriver').value, p=$('hPeriod').value, now=new Date();
+  let a=0,b=Infinity;
+  if(p==='month') a=new Date(now.getFullYear(),now.getMonth(),1).getTime();
+  if(p==='prev'){a=new Date(now.getFullYear(),now.getMonth()-1,1).getTime();b=new Date(now.getFullYear(),now.getMonth(),1).getTime()}
+  return O.entries.filter(e=>{const t=new Date(e.created_at).getTime();return t>=a&&t<b&&(!d||e.driver_name===d)});
+}
+function renderHist(){
+  const l=filtered();
+  $('hKm').textContent=kmf(l.reduce((s,e)=>s+(+e.km),0));
+  $('hEur').textContent=eur(l.reduce((s,e)=>s+(+e.amount),0));
+  $('hN').textContent=l.length;
+  $('hList').innerHTML = l.length ? l.map(e=>`<div class="row"><div><div class="who">${esc(e.driver_name)}</div><div class="when">${dt(e.created_at)} · ${eur(e.rate)}/100 km</div></div><div class="km">${kmf(e.km)} km</div><div class="eur">${eur(e.amount)}</div><button class="btn small danger" data-del="${e.id}">✕</button></div>`).join('') : '<div class="empty">Nessuna registrazione</div>';
+}
+$('hDriver').onchange=renderHist; $('hPeriod').onchange=renderHist;
+$('hList').onclick = async e=>{
+  const id=e.target.dataset.del; if(!id) return;
+  if(!confirm('Eliminare questa registrazione?')) return;
+  const {error}=await sb.from('entries').delete().eq('id',id);
+  if(error) return toast('Errore, riprova',true);
+  toast('Eliminata'); loadOwner();
+};
+$('exportCsv').onclick = ()=>{
+  const rows=[['Data','Ora','Conducente','Km','Prezzo 100 km','Quota €']].concat(filtered().map(e=>{
+    const d=new Date(e.created_at);
+    return [d.toLocaleDateString('it-IT'),d.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'}),e.driver_name,
+      String(e.km).replace('.',','),String(e.rate).replace('.',','),(+e.amount).toFixed(2).replace('.',',')];
+  }));
+  const csv='﻿'+rows.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(';')).join('\n');
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
+  a.download='registro-km-'+new Date().toISOString().slice(0,10)+'.csv'; document.body.appendChild(a); a.click(); a.remove();
+};
+
+/* Prezzo */
+function rateExample(){const r=parseFloat($('pRate').value)||0;$('pExample').textContent=`Esempio: 100 km = ${eur(r)}  ·  50 km = ${eur(r/2)}  ·  250 km = ${eur(r*2.5)}`}
+$('pRate').oninput=rateExample;
+$('pSave').onclick = async ()=>{
+  const r=parseFloat($('pRate').value); if(!(r>=0)) return toast('Prezzo non valido',true);
+  const {error}=await sb.from('settings').update({rate:r,updated_at:new Date().toISOString()}).eq('id',1);
+  if(error) return toast('Errore, riprova',true);
+  $('pRate').blur(); toast('Prezzo salvato'); loadOwner();
+};
+
+/* Cassa benzina */
+function renderCassa(){
+  const s=O.settings; $('cBody').style.display=s.cassa_on?'flex':'none';
+  const since=s.cassa_since?new Date(s.cassa_since).getTime():0;
+  const ins=O.entries.filter(e=>new Date(e.created_at).getTime()>=since);
+  const inn=ins.reduce((a,e)=>a+(+e.amount),0), out=O.fuel.reduce((a,f)=>a+(+f.amount),0);
+  const bal=(+s.cassa_start)+inn-out;
+  $('cIn').textContent=eur(inn); $('cOut').textContent=eur(out);
+  $('cBal').textContent=eur(bal); $('cBal').className='v'+(bal<0?' neg':'');
+  const mov=[...ins.map(e=>({t:e.created_at,txt:'Quota '+e.driver_name,v:+e.amount})),
+             ...O.fuel.map(f=>({t:f.created_at,txt:'Rifornimento',v:-f.amount,id:f.id}))]
+            .sort((a,b)=>new Date(b.t)-new Date(a.t)).slice(0,40);
+  $('cList').innerHTML = mov.length ? mov.map(m=>`<div class="row"><div><div class="who">${esc(m.txt)}</div><div class="when">${dt(m.t)}</div></div><div class="eur" style="margin-left:auto;color:${m.v<0?'var(--danger)':'var(--ok)'}">${m.v<0?'−':'+'} ${eur(Math.abs(m.v))}</div>${m.id?`<button class="btn small danger" data-fdel="${m.id}">✕</button>`:''}</div>`).join('') : '<div class="empty">Nessun movimento</div>';
+}
+$('cOn').onchange = async e=>{
+  const on=e.target.checked, upd={cassa_on:on};
+  if(on && !O.settings.cassa_since) upd.cassa_since=new Date().toISOString();
+  const {error}=await sb.from('settings').update(upd).eq('id',1);
+  if(error){e.target.checked=!on;return toast('Errore, riprova',true)}
+  loadOwner();
+};
+$('fAdd').onclick = async ()=>{
+  const v=parseFloat($('fAmt').value); if(!(v>0)) return;
+  const {error}=await sb.from('fuel').insert({amount:Math.round(v*100)/100});
+  if(error) return toast('Errore, riprova',true);
+  $('fAmt').value=''; toast('Rifornimento segnato'); loadOwner();
+};
+$('cStartSave').onclick = async ()=>{
+  const v=parseFloat($('cStart').value)||0;
+  const {error}=await sb.from('settings').update({cassa_start:v}).eq('id',1);
+  if(error) return toast('Errore, riprova',true);
+  $('cStart').blur(); toast('Saldo salvato'); loadOwner();
+};
+$('cList').onclick = async e=>{
+  const id=e.target.dataset.fdel; if(!id) return;
+  if(!confirm('Eliminare questo rifornimento?')) return;
+  const {error}=await sb.from('fuel').delete().eq('id',id);
+  if(error) return toast('Errore, riprova',true);
+  loadOwner();
+};
+
+/* Conducenti */
+function renderDrivers(){
+  $('dList').innerHTML = O.drivers.map(d=>`<div class="chip ${d.active?'':'off'}"><span>${esc(d.name)}</span>
+    <button class="btn small" data-ren="${d.id}">Rinomina</button>
+    <button class="btn small ${d.active?'danger':''}" data-tog="${d.id}">${d.active?'Disattiva':'Riattiva'}</button></div>`).join('')
+    || '<div class="empty">Nessun conducente</div>';
+}
+$('dList').onclick = async e=>{
+  const r=e.target.dataset.ren, t=e.target.dataset.tog;
+  if(r){
+    const d=O.drivers.find(x=>String(x.id)===r); const n=prompt('Nuovo nome',d.name);
+    if(!n||!n.trim()) return;
+    const {error}=await sb.from('drivers').update({name:n.trim()}).eq('id',r);
+    if(error) return toast('Errore, riprova',true); loadOwner();
+  }
+  if(t){
+    const d=O.drivers.find(x=>String(x.id)===t);
+    if(d.active && O.drivers.filter(x=>x.active).length<=1) return toast('Serve almeno un conducente attivo',true);
+    const {error}=await sb.from('drivers').update({active:!d.active}).eq('id',t);
+    if(error) return toast('Errore, riprova',true); loadOwner();
+  }
+};
+$('dAdd').onclick = async ()=>{
+  const n=$('dNew').value.trim(); if(!n) return;
+  const {error}=await sb.from('drivers').insert({name:n});
+  if(error) return toast('Errore, riprova',true);
+  $('dNew').value=''; toast('Conducente aggiunto'); loadOwner();
+};
+
+/* Link del tablet */
+function tabletUrl(){
+  if(!O.device) return '';
+  return location.origin+location.pathname+'?t='+O.device.token;
+}
+function renderTabletLink(){ $('tLink').textContent = tabletUrl() || 'Nessun tablet registrato'; }
+$('tCopy').onclick = async ()=>{
+  try{await navigator.clipboard.writeText(tabletUrl());toast('Link copiato')}
+  catch(e){toast('Tieni premuto sul link per copiarlo',true)}
+};
+$('tShare').onclick = async ()=>{
+  if(navigator.share){try{await navigator.share({title:'Link tablet taxi',url:tabletUrl()})}catch(e){}}
+  else $('tCopy').onclick();
+};
+$('tRegen').onclick = async ()=>{
+  if(!confirm('Creare un link nuovo? Il tablet attuale smette subito di funzionare finché non apri il link nuovo.')) return;
+  if(O.device){const {error}=await sb.from('devices').delete().eq('token',O.device.token); if(error) return toast('Errore, riprova',true)}
+  const {error}=await sb.from('devices').insert({name:'Tablet taxi'});
+  if(error) return toast('Errore, riprova',true);
+  toast('Link nuovo creato'); loadOwner();
+};
+
+/* =====================================================
+   AVVIO
+   ===================================================== */
+(function boot(){
+  const p=new URLSearchParams(location.search);
+  const t=p.get('t');
+  if(t){ ls.set('tx_token',t); history.replaceState(null,'',location.pathname); }
+  T.token=ls.get('tx_token',null);
+  if(T.token) startTablet(); else startOwner();
+})();
+</script>
+</body>
+</html>
