@@ -1,6 +1,6 @@
 // Fa partire l'app anche senza internet (la grafica resta salvata nel dispositivo).
 // I dati passano sempre da Supabase: non vengono messi in cache qui.
-const CACHE = 'taxi-conti-v3';
+const CACHE = 'taxi-conti-v4';
 const SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2'];
 

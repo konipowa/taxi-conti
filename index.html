@@ -13,7 +13,6 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Taxi Conti</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23ffc629'/%3E%3Cpath d='M18 42a16 16 0 1 1 28 0' fill='none' stroke='%231a1400' stroke-width='5' stroke-linecap='round'/%3E%3Cpath d='M32 38l9-10' stroke='%231a1400' stroke-width='5' stroke-linecap='round'/%3E%3C/svg%3E">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 :root{
   --bg:#0f1115; --panel:#181b22; --panel2:#20242d; --line:#2c313c;
@@ -278,6 +277,10 @@ input.big:focus,select.big:focus{border-color:var(--accent)}
 
 <div class="toast" id="toast"></div>
 
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+if(!window.supabase){document.getElementById("vLoading").innerHTML='<div class="card login"><h1>Connessione assente</h1><div class="note">Non riesco a caricare l\'app. Controlla internet e riprova.</div><button class="btn primary" onclick="location.reload()">Riprova</button></div>';throw new Error("supabase-js non caricato");}
+</script>
 <script>
 /* ================= CONFIGURAZIONE ================= */
 const SUPABASE_URL = 'https://dlnkuwijgquibvwyynef.supabase.co';
