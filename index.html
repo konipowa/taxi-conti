@@ -264,6 +264,11 @@ input.big:focus,select.big:focus{border-color:var(--accent)}
       </div>
     </div>
     <div class="card" style="display:flex;flex-direction:column;gap:14px">
+      <div class="label">Sei sul tablet della macchina?</div>
+      <div class="note">Premi qui <b>dal tablet</b>: esci dall'area titolare e il tablet resta fisso sulla schermata dei km, senza password.</div>
+      <button class="btn primary" id="tUseHere">Usa questo dispositivo come tablet del taxi</button>
+    </div>
+    <div class="card" style="display:flex;flex-direction:column;gap:14px">
       <div class="label">Tablet perso o rubato?</div>
       <div class="note">Crea un link nuovo: quello vecchio smette subito di funzionare. Poi apri il link nuovo sul tablet giusto.</div>
       <button class="btn danger" id="tRegen">Crea link nuovo</button>
@@ -473,6 +478,8 @@ $('exportCsv').onclick = ()=>{
       String(e.km).replace('.',','),String(e.rate).replace('.',','),(+e.amount).toFixed(2).replace('.',',')];
   }));
   const csv='﻿'+rows.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(';')).join('\n');
+  const fname='registro-km-'+new Date().toISOString().slice(0,10)+'.csv';
+  if(window.AndroidBridge){ toast(AndroidBridge.saveFile(fname,csv)?'Salvato in Download':'Errore nel salvataggio', false); return; }
   const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
   a.download='registro-km-'+new Date().toISOString().slice(0,10)+'.csv'; document.body.appendChild(a); a.click(); a.remove();
 };
@@ -571,6 +578,13 @@ $('tShare').onclick = async ()=>{
   if(navigator.share){try{await navigator.share({title:'Link tablet taxi',url:tabletUrl()})}catch(e){}}
   else $('tCopy').onclick();
 };
+$('tUseHere').onclick = async ()=>{
+  if(!O.device) return toast('Nessun tablet registrato',true);
+  if(!confirm('Trasformare QUESTO dispositivo nel tablet del taxi? Da qui non vedrai più l\'area titolare.')) return;
+  ls.set('tx_token',O.device.token);
+  await sb.auth.signOut();
+  location.replace(location.pathname);
+};
 $('tRegen').onclick = async ()=>{
   if(!confirm('Creare un link nuovo? Il tablet attuale smette subito di funzionare finché non apri il link nuovo.')) return;
   if(O.device){const {error}=await sb.from('devices').delete().eq('token',O.device.token); if(error) return toast('Errore, riprova',true)}
@@ -582,6 +596,8 @@ $('tRegen').onclick = async ()=>{
 /* =====================================================
    AVVIO
    ===================================================== */
+window.onAndroidBack=()=>true; // nell'app Android il tasto Indietro non fa uscire
+
 if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}))}
 
 (function boot(){

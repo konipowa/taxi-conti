@@ -1,0 +1,41 @@
+plugins { id 'com.android.application' }
+
+// Indirizzo della web app che l'APK apre
+def APP_URL = 'https://konipowa.github.io/taxi-conti/'
+
+android {
+    namespace 'it.taxiconti.app'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'it.taxiconti.app'
+        minSdk 24
+        targetSdk 34
+        // GitHub Actions passa il numero della build: ogni APK nuovo si installa sopra il vecchio
+        versionCode (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+        versionName "1.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
+        buildConfigField 'String', 'APP_URL', "\"${APP_URL}\""
+    }
+
+    buildFeatures { buildConfig true }
+
+    // Chiave fissa: serve perché gli aggiornamenti si installino sopra la versione vecchia
+    signingConfigs {
+        fixed {
+            storeFile file('taxi-conti.keystore')
+            storePassword 'taxiconti'
+            keyAlias 'taxi'
+            keyPassword 'taxiconti'
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.fixed
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
