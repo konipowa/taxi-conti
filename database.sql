@@ -135,6 +135,11 @@ grant execute on function public.tablet_add_entry(text, uuid, bigint, numeric, t
 revoke all on function public.is_owner() from public;
 grant execute on function public.is_owner() to authenticated;
 
+-- ---------- Permessi per l'app (i progetti nuovi non li danno in automatico) ----------
+grant usage on schema public to anon, authenticated;
+grant select on public.owners to authenticated;
+grant select, insert, update, delete on public.settings, public.drivers, public.entries, public.fuel, public.devices to authenticated;
+
 -- ---------- Collega il titolare ----------
 -- Registra come titolare l'utente creato in Authentication → Users
 insert into public.owners (user_id)

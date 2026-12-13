@@ -424,7 +424,7 @@ async function loadOwner(){
     sb.from('devices').select('*').limit(1).maybeSingle()
   ]);
   const err=[s,d,en,f,dev].find(r=>r.error);
-  if(err){toast('Errore di connessione',true);return}
+  if(err){console.error(err.error);toast('Errore: '+(err.error.message||'connessione'),true);return}
   O.settings=s.data; O.drivers=d.data; O.entries=en.data; O.fuel=f.data; O.device=dev.data;
   renderOwner();
 }
