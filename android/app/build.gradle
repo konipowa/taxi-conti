@@ -10,8 +10,8 @@ android {
         minSdk 24
         targetSdk 34
         // GitHub Actions passa il numero della build: ogni APK nuovo si installa sopra il vecchio
-        versionCode (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
-        versionName "1.${System.getenv('GITHUB_RUN_NUMBER') ?: '0'}"
+        versionCode = Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+        versionName = "1." + (System.getenv('GITHUB_RUN_NUMBER') ?: '0')
     }
 
     // Due app dallo stesso progetto: cambia solo l'indirizzo che aprono
