@@ -19,7 +19,7 @@ permissions:
   actions: write
 
 concurrency:
-  group: dati-mappa
+  group: dati-mappa-v2
   cancel-in-progress: false
 
 jobs:
@@ -29,15 +29,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Serve rifarla?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Si rifà solo una volta al mese (dal 2) o se manca
+          if [ "${{ github.event_name }}" != "schedule" ] && gh release view dati-mappa --json assets -q '.assets[].name' 2>/dev/null | grep -q fvg.pmtiles; then
+            echo "salta=1" >> "$GITHUB_OUTPUT"; echo "Mappa offline già pronta"
+          fi
+
       - uses: actions/setup-java@v5
+        if: steps.check.outputs.salta != '1'
         with:
           distribution: temurin
           java-version: '25'
 
       - name: Scarica Planetiler
+        if: steps.check.outputs.salta != '1'
         run: wget -q -O planetiler.jar https://github.com/onthegomap/planetiler/releases/latest/download/planetiler.jar
 
       - name: Crea mappa del Friuli Venezia Giulia
+        if: steps.check.outputs.salta != '1'
         run: |
           java -Xmx10g -jar planetiler.jar \
             --download --area=nord-est \
@@ -47,6 +60,7 @@ jobs:
           ls -lh fvg.pmtiles
 
       - name: Pubblica (release "dati-mappa")
+        if: steps.check.outputs.salta != '1'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -58,34 +72,65 @@ jobs:
   preferenziali:
     runs-on: ubuntu-latest
     needs: mappa-offline
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
       - name: Strumenti
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq osmium-tool build-essential libsqlite3-dev zlib1g-dev
+          sudo apt-get install -y -qq build-essential libsqlite3-dev zlib1g-dev
           git clone --depth 1 https://github.com/felt/tippecanoe.git /tmp/tippecanoe
           make -C /tmp/tippecanoe -j"$(nproc)" >/dev/null
           sudo make -C /tmp/tippecanoe install >/dev/null
           tippecanoe --version
 
-      - name: Scarica OpenStreetMap Italia
-        run: wget -q -O italia.osm.pbf https://download.geofabrik.de/europe/italy-latest.osm.pbf && ls -lh italia.osm.pbf
-
-      - name: Estrai le preferenziali
+      - name: Scarica le preferenziali d'Italia (OpenStreetMap / Overpass)
+        timeout-minutes: 30
         run: |
-          osmium tags-filter italia.osm.pbf \
-            w/highway=busway \
-            w/busway w/busway:left w/busway:right w/busway:both \
-            w/bus:lanes w/psv:lanes w/taxi:lanes \
-            w/bus:lanes:forward w/bus:lanes:backward w/psv:lanes:forward w/psv:lanes:backward \
-            w/lanes:bus w/lanes:psv w/lanes:bus:forward w/lanes:bus:backward w/lanes:psv:forward w/lanes:psv:backward \
-            w/bus=designated,yes w/psv=designated,yes w/taxi=designated,yes \
-            -o filtrate.osm.pbf --overwrite
-          osmium export filtrate.osm.pbf -f geojsonseq --geometry-types=linestring -o strade.geojsonseq --overwrite
-          python3 scripts/filtra_preferenziali.py strade.geojsonseq preferenziali.geojsonseq
+          cat > query.txt <<'Q'
+          [out:json][timeout:900];
+          area["ISO3166-1"="IT"][admin_level=2]->.it;
+          (
+            way["highway"="busway"](area.it);
+            way["busway"~"lane|track"](area.it);
+            way["busway:left"~"lane|track"](area.it);
+            way["busway:right"~"lane|track"](area.it);
+            way["busway:both"~"lane|track"](area.it);
+            way["bus:lanes"~"designated"](area.it);
+            way["psv:lanes"~"designated"](area.it);
+            way["taxi:lanes"~"designated"](area.it);
+            way["bus:lanes:forward"~"designated"](area.it);
+            way["bus:lanes:backward"~"designated"](area.it);
+            way["psv:lanes:forward"~"designated"](area.it);
+            way["psv:lanes:backward"~"designated"](area.it);
+            way["lanes:bus"](area.it);
+            way["lanes:psv"](area.it);
+            way["highway"]["bus"~"designated|yes"]["motor_vehicle"~"no|private"](area.it);
+            way["highway"]["psv"~"designated|yes"]["motor_vehicle"~"no|private"](area.it);
+            way["highway"]["bus"~"designated|yes"]["access"~"no|private"](area.it);
+            way["highway"]["psv"~"designated|yes"]["access"~"no|private"](area.it);
+          );
+          out tags geom;
+          Q
+          ok=0
+          for url in https://overpass-api.de/api/interpreter https://overpass.kumi.systems/api/interpreter https://overpass.private.coffee/api/interpreter; do
+            for tentativo in 1 2; do
+              echo "Provo $url ($tentativo)"
+              if curl -sS --fail --max-time 900 -A "taxi-conti (github.com/konipowa/taxi-conti)" \
+                   --data-urlencode "data@query.txt" "$url" -o overpass.json \
+                 && python3 -c "import json;d=json.load(open('overpass.json'));assert len(d['elements'])>100;print(len(d['elements']),'strade')"; then
+                ok=1; break 2
+              fi
+              sleep 30
+            done
+          done
+          [ "$ok" = 1 ] || { echo "Overpass non disponibile"; exit 1; }
+          ls -lh overpass.json
+
+      - name: Crea il file delle preferenziali
+        run: |
+          python3 scripts/filtra_preferenziali.py overpass.json preferenziali.geojsonseq
           tippecanoe -o preferenziali.pmtiles -l preferenziali -Z9 -z14 \
             --no-tile-size-limit --no-feature-limit --force preferenziali.geojsonseq
           mkdir -p mappa/data

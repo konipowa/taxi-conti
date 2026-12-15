@@ -52,10 +52,28 @@ def classify(p):
     return None
 
 
+def read_features(src):
+    """Legge GeoJSON Sequence (osmium) oppure JSON di Overpass (out tags geom)"""
+    if src.endswith(".json"):
+        data = json.load(open(src, encoding="utf-8"))
+        for el in data.get("elements", []):
+            if el.get("type") != "way" or not el.get("geometry"):
+                continue
+            coords = [[g["lon"], g["lat"]] for g in el["geometry"] if g]
+            if len(coords) < 2:
+                continue
+            yield json.dumps({"type": "Feature", "geometry": {"type": "LineString", "coordinates": coords},
+                              "properties": el.get("tags", {})})
+    else:
+        with open(src, encoding="utf-8") as f:
+            for line in f:
+                yield line
+
+
 def main(src, dst):
     kept = 0
-    with open(src, encoding="utf-8") as f, open(dst, "w", encoding="utf-8") as out:
-        for line in f:
+    with open(dst, "w", encoding="utf-8") as out:
+        for line in read_features(src):
             line = line.strip().lstrip("\x1e")
             if not line:
                 continue
