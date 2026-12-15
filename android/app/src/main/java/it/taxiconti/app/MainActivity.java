@@ -5,6 +5,12 @@ import android.app.Activity;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.os.Looper;
+import android.provider.Settings;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -22,8 +28,15 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.Locale;
 
 /**
  * Taxi Km / Taxi Map: apre la web app (indirizzo in app/build.gradle, APP_URL) a tutto schermo.
@@ -41,6 +54,19 @@ public class MainActivity extends Activity {
     // Richiesta di posizione della pagina, in attesa della risposta dell'utente
     private String pendingGeoOrigin;
     private GeolocationPermissions.Callback pendingGeoCallback;
+
+    // GPS letto direttamente dall'APK (Taxi Map): più affidabile della posizione del browser sulle radio Android
+    private LocationManager lm;
+    private boolean gpsWanted = false;
+    private boolean gpsRunning = false;
+    private boolean askedSettings = false;
+    private String geoScript;
+    private final LocationListener gpsListener = new LocationListener() {
+        @Override public void onLocationChanged(Location l) { pushLocation(l); }
+        @Override public void onProviderEnabled(String p) { }
+        @Override public void onProviderDisabled(String p) { }
+        @Override public void onStatusChanged(String p, int st, Bundle b) { }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -106,9 +132,32 @@ public class MainActivity extends Activity {
             public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
                 if (r.isForMainFrame()) showOffline();
             }
+
+            // Riserva per WebView vecchie: inserisce lo script GPS appena la pagina parte
+            @Override
+            public void onPageStarted(WebView v, String url, Bitmap favicon) {
+                if (geoScript != null && !docStartSupported()) v.evaluateJavascript(geoScript, null);
+            }
+
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                if (geoScript != null && !docStartSupported()) v.evaluateJavascript(geoScript, null);
+            }
         });
 
         web.addJavascriptInterface(new Bridge(), "AndroidBridge");
+
+        // Taxi Map: il sito riceve la posizione dal GPS vero del tablet
+        if (BuildConfig.ALLOW_EXTERNAL) {
+            lm = (LocationManager) getSystemService(LOCATION_SERVICE);
+            geoScript = readAsset("native-geo.js");
+            web.addJavascriptInterface(new GeoBridge(), "AndroidGeo");
+            if (geoScript != null && docStartSupported()) {
+                try {
+                    WebViewCompat.addDocumentStartJavaScript(web, geoScript, Collections.singleton("*"));
+                } catch (Exception ignored) { }
+            }
+        }
 
         // Taxi Map: chiede subito il permesso posizione, così la mappa è pronta
         if (BuildConfig.ALLOW_EXTERNAL && !hasLocation()) {
@@ -129,6 +178,8 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(requestCode, permissions, results);
         if (requestCode != REQ_LOCATION) return;
         boolean ok = hasLocation();
+        if (ok && gpsWanted) startGps();
+        if (!ok && gpsWanted) sendGeoError(1, "Permesso posizione negato");
         if (pendingGeoCallback != null) {
             pendingGeoCallback.invoke(pendingGeoOrigin, ok, ok);
             pendingGeoCallback = null;
@@ -180,6 +231,103 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "Nessuna app per aprire questo link", Toast.LENGTH_SHORT).show();
         }
         return true;
+    }
+
+    private boolean docStartSupported() {
+        try { return WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT); }
+        catch (Exception e) { return false; }
+    }
+
+    private String readAsset(String name) {
+        try (InputStream in = getAssets().open(name)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096]; int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            return out.toString("UTF-8");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Accende il GPS (chiamato dal sito tramite lo script) */
+    private void startGps() {
+        gpsWanted = true;
+        if (lm == null || gpsRunning) return;
+        if (!hasLocation()) { requestPermissions(LOCATION_PERMS, REQ_LOCATION); return; }
+
+        boolean gpsOn = lm.isProviderEnabled(LocationManager.GPS_PROVIDER);
+        boolean netOn = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER);
+        if (!gpsOn && !netOn) {
+            sendGeoError(2, "Posizione del tablet disattivata");
+            if (!askedSettings) {
+                askedSettings = true;
+                Toast.makeText(this, "Attiva la Posizione del tablet", Toast.LENGTH_LONG).show();
+                try { startActivity(new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)); } catch (Exception ignored) { }
+            }
+            return;
+        }
+        try {
+            if (gpsOn) lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000, 0, gpsListener, Looper.getMainLooper());
+            if (netOn) lm.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, 3000, 0, gpsListener, Looper.getMainLooper());
+            gpsRunning = true;
+            // Ultima posizione nota: la mappa parte subito invece di aspettare il primo segnale
+            Location best = null;
+            for (String p : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
+                Location l = lm.getLastKnownLocation(p);
+                if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+            }
+            if (best != null && System.currentTimeMillis() - best.getTime() < 2 * 60 * 1000) pushLocation(best);
+        } catch (SecurityException e) {
+            sendGeoError(1, "Permesso posizione negato");
+        }
+    }
+
+    private void stopGps() {
+        if (lm != null && gpsRunning) {
+            try { lm.removeUpdates(gpsListener); } catch (Exception ignored) { }
+        }
+        gpsRunning = false;
+    }
+
+    private void pushLocation(Location l) {
+        String js = String.format(Locale.US,
+                "window.__nativeGeo&&window.__nativeGeo({lat:%.7f,lng:%.7f,acc:%.1f,alt:%s,speed:%s,heading:%s,ts:%d})",
+                l.getLatitude(), l.getLongitude(), l.hasAccuracy() ? l.getAccuracy() : 50f,
+                l.hasAltitude() ? String.format(Locale.US, "%.1f", l.getAltitude()) : "null",
+                l.hasSpeed() ? String.format(Locale.US, "%.2f", l.getSpeed()) : "null",
+                l.hasBearing() ? String.format(Locale.US, "%.1f", l.getBearing()) : "null",
+                System.currentTimeMillis());
+        web.evaluateJavascript(js, null);
+    }
+
+    private void sendGeoError(int code, String msg) {
+        web.evaluateJavascript("window.__nativeGeoError&&window.__nativeGeoError(" + code + ",'" + msg.replace("'", " ") + "')", null);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (gpsWanted) startGps();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        stopGps();   // risparmia batteria quando l'app non è in primo piano
+    }
+
+    @Override
+    protected void onDestroy() {
+        stopGps();
+        super.onDestroy();
+    }
+
+    /** Chiamato dallo script del sito */
+    public class GeoBridge {
+        @JavascriptInterface
+        public void start() {
+            runOnUiThread(MainActivity.this::startGps);
+        }
     }
 
     private void showOffline() {

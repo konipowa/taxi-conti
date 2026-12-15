@@ -61,3 +61,8 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 }
+
+dependencies {
+    // Serve per inserire lo script del GPS prima che parta il sito
+    implementation 'androidx.webkit:webkit:1.11.0'
+}
