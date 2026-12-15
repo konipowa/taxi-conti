@@ -140,12 +140,10 @@ jobs:
       - name: Caratteri per le scritte
         run: |
           git clone --depth 1 https://github.com/protomaps/basemaps-assets.git /tmp/assets
-          for font in "Noto Sans Regular" "Noto Sans Medium"; do
-            mkdir -p "mappa/fonts/$font"
-            for r in 0-255 256-511 512-767 768-1023 1024-1279 8192-8447; do
-              cp "/tmp/assets/fonts/$font/$r.pbf" "mappa/fonts/$font/" 2>/dev/null || echo "manca $font $r"
-            done
-          done
+          # Set completo: se manca anche un solo simbolo, la mappa scarta tutta la zona
+          rm -rf "mappa/fonts/Noto Sans Regular"
+          mkdir -p "mappa/fonts/Noto Sans Medium"
+          cp "/tmp/assets/fonts/Noto Sans Medium/"*.pbf "mappa/fonts/Noto Sans Medium/"
           du -sh mappa/fonts
 
       - name: Salva nel repository

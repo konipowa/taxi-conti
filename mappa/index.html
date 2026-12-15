@@ -176,11 +176,15 @@ function inOffline(z,x,y){
   const b=tileBounds(z,x,y), o=OFFLINE_BBOX;
   return !(b[2]<o[0]||b[0]>o[2]||b[3]<o[1]||b[1]>o[3]);
 }
-// Tessere "ibride": prima l'offline (FVG), poi internet
+// Tessere "ibride": prima l'offline (FVG), poi internet.
+// NB: all'offline NON si passa il segnale di annullamento: la libreria pmtiles condivide le letture
+// tra più tessere e un annullamento resterebbe "in memoria" svuotando un'intera zona.
 maplibregl.addProtocol('ibrido', async (params, abort) => {
   const m=params.url.match(/ibrido:\/\/(\d+)\/(\d+)\/(\d+)/); const z=+m[1],x=+m[2],y=+m[3];
-  if(offline && z>=6 && inOffline(z,x,y)){
-    try{ const r=await offline.getZxy(z,x,y,abort&&abort.signal); if(r&&r.data) return {data:r.data}; }catch(e){}
+  let offlineFailed=false;
+  if(offline && inOffline(z,x,y)){
+    try{ const r=await offline.getZxy(z,x,y); if(r&&r.data) return {data:r.data}; }
+    catch(e){ offlineFailed=true; }
   }
   if(onlineTpl){
     try{
@@ -189,9 +193,7 @@ maplibregl.addProtocol('ibrido', async (params, abort) => {
       if(r.ok) return {data:await r.arrayBuffer()};
     }catch(e){ if(e&&e.name==='AbortError') throw e; }
   }
-  if(offline && z<6 && inOffline(z,x,y)){
-    try{ const r=await offline.getZxy(z,x,y); if(r&&r.data) return {data:r.data}; }catch(e){}
-  }
+  if(offlineFailed) throw new Error('tessera non disponibile');   // riproverà più tardi
   return {data:new ArrayBuffer(0)};
 });
 
@@ -431,7 +433,9 @@ setInterval(()=>{
     estimating=false; setGps('bad','GPS assente');
   }
   if(themeMode==='auto') applyTheme(false);
+  if(!estimating && pos && (++streetTick%2===0)) updateStreet();   // anche da fermo
 },1000);
+let streetTick=0;
 
 /* Strada più vicina (dalle linee della mappa) */
 function nearestLine(p, heading, layer, maxM){
@@ -485,7 +489,7 @@ function updateStreet(){
 }
 
 /* Telecamera: segue l'auto */
-function autoZoom(speed){ const k=speed*3.6; return k<25?17.2:k<50?16.6:k<80?15.8:k<110?15.0:14.3; }
+function autoZoom(speed){ const k=speed*3.6; return k<25?16.6:k<50?16.1:k<80?15.4:k<110?14.8:14.2; }
 function update(real){
   if(!pos) return;
   if(!markerAdded){ carMarker.setLngLat([pos.lng,pos.lat]).addTo(map); markerAdded=true; }
@@ -517,6 +521,7 @@ $('bIn').onclick=()=>{following=false;$('recenter').classList.add('on');map.zoom
 $('bOut').onclick=()=>{following=false;$('recenter').classList.add('on');map.zoomOut()};
 $('recenter').onclick=()=>{following=true;$('recenter').classList.remove('on');update(true)};
 $('bNav').onclick=()=>$('navPanel').classList.toggle('on');
+map.on('idle',()=>{ if(pos) updateStreet(); });
 map.on('dragstart',()=>{following=false;$('recenter').classList.add('on')});
 
 /* ---------------- Avvio ---------------- */
