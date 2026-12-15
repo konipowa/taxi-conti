@@ -22,3 +22,12 @@ Primo avvio sul tablet: il titolare entra, va su **Tablet → Usa questo disposi
 Taxi Map (app del cliente su https://taxi-map.netlify.app) viene impacchettata insieme:
 
 https://github.com/konipowa/taxi-conti/releases/latest/download/TaxiMap.apk
+
+## Taxi Map (nuova)
+
+Mappa per la guida, pensata per la notte: `mappa/` → https://konipowa.github.io/taxi-conti/mappa/
+
+- Mappa OpenStreetMap (Italia, Slovenia, Croazia e resto d'Europa) online, con memoria delle zone già viste.
+- Friuli Venezia Giulia completo **dentro l'APK** (funziona senza internet).
+- Preferenziali di tutta Italia (dati OpenStreetMap, aggiornati ogni mese dal workflow `Dati mappa`).
+- Via attuale in grande, velocità, modalità notte automatica, posizione stimata in galleria.

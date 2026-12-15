@@ -1,6 +1,6 @@
 // Fa partire l'app anche senza internet (la grafica resta salvata nel dispositivo).
 // I dati passano sempre da Supabase: non vengono messi in cache qui.
-const CACHE = 'taxi-conti-v4';
+const CACHE = 'taxi-conti-v5';
 const SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png',
   'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2'];
 
@@ -16,6 +16,7 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.hostname.endsWith('supabase.co')) return;           // dati: sempre dalla rete
+  if (url.pathname.includes('/mappa/')) return;                 // la mappa ha la sua memoria (mappa/sw.js)
   // Prima la rete (così gli aggiornamenti arrivano subito), se manca internet usa la copia salvata
   e.respondWith(
     fetch(req).then(res => {

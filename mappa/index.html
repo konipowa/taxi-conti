@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0b0f15">
+<meta name="robots" content="noindex">
+<title>Taxi Map</title>
+<link rel="stylesheet" href="lib/maplibre-gl.css">
+<style>
+:root{
+  --bg:#0b0f15; --panel:rgba(12,17,24,.92); --line:#253041; --text:#ffffff; --muted:#9fb0c3;
+  --accent:#ffb020; --ok:#3ecf8e; --warn:#ffb020; --bad:#ff5a5f; --blue:#6fb4ff;
+}
+body.day{ --bg:#e9edf1; --panel:rgba(255,255,255,.95); --line:#c9d1da; --text:#0d1117; --muted:#4a5868; }
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--text);
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+#map{position:absolute;inset:0}
+.maplibregl-ctrl-attrib{font-size:10px;opacity:.55}
+
+/* Pannelli */
+.panel{position:absolute;background:var(--panel);border:1px solid var(--line);border-radius:18px;
+  box-shadow:0 6px 24px rgba(0,0,0,.35);z-index:5}
+
+/* Velocità */
+#speedBox{top:14px;left:14px;padding:10px 18px;display:flex;align-items:center;gap:16px;min-width:150px}
+#speed{font-size:56px;font-weight:900;line-height:1;font-variant-numeric:tabular-nums}
+#speed.est{color:var(--muted)}
+.unit{font-size:16px;font-weight:800;color:var(--muted)}
+#gps{display:flex;align-items:center;gap:8px;font-size:17px;font-weight:800;color:var(--muted)}
+#gps i{width:14px;height:14px;border-radius:50%;background:var(--bad);display:inline-block}
+#gps.ok i{background:var(--ok)} #gps.est i{background:var(--warn)}
+
+/* Pulsanti a destra */
+#tools{top:14px;right:14px;display:flex;flex-direction:column;gap:10px;background:none;border:none;box-shadow:none}
+.btn{width:68px;height:68px;border-radius:18px;border:1px solid var(--line);background:var(--panel);color:var(--text);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font-weight:800;font-size:12px;cursor:pointer;
+  box-shadow:0 6px 18px rgba(0,0,0,.3)}
+.btn svg{width:30px;height:30px}
+.btn:active{transform:scale(.95)}
+.btn.soon{opacity:.55}
+
+/* Via attuale */
+#streetBar{left:14px;right:98px;bottom:14px;padding:14px 22px;display:flex;align-items:center;gap:18px;min-height:96px}
+#streetIcon{flex:0 0 auto;width:52px;height:52px;border-radius:14px;background:var(--accent);display:grid;place-items:center}
+#streetIcon svg{width:32px;height:32px}
+#streetTxt{flex:1;min-width:0}
+#streetLbl{font-size:15px;font-weight:800;letter-spacing:1px;color:var(--muted);text-transform:uppercase}
+#street{font-size:38px;font-weight:900;line-height:1.1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#prefBadge{flex:0 0 auto;display:none;align-items:center;gap:8px;background:var(--accent);color:#1a1100;font-weight:900;
+  font-size:18px;padding:10px 14px;border-radius:12px}
+#prefBadge.on{display:flex}
+
+/* Centra */
+#recenter{position:absolute;right:14px;bottom:14px;z-index:6;display:none}
+#recenter.on{display:flex}
+
+/* Legenda */
+#legend{top:118px;left:14px;padding:8px 12px;display:flex;align-items:center;gap:10px;font-size:15px;font-weight:700;color:var(--muted)}
+#legend b{display:inline-block;width:34px;height:8px;border-radius:4px;background:var(--accent)}
+
+/* Avviso */
+#toast{position:absolute;left:50%;top:18px;transform:translateX(-50%);z-index:20;background:var(--panel);border:1px solid var(--line);
+  border-radius:14px;padding:12px 20px;font-weight:800;font-size:18px;display:none}
+#toast.on{display:block}
+
+/* Area riservata al navigatore (in futuro) */
+#navPanel{right:96px;top:14px;width:min(420px,60vw);padding:18px;display:none}
+#navPanel.on{display:block}
+#navPanel h3{margin:0 0 8px;font-size:22px}
+#navPanel p{margin:0;color:var(--muted);font-size:16px;line-height:1.4}
+
+/* Marker */
+.car{width:64px;height:64px;display:grid;place-items:center}
+.car svg{width:64px;height:64px;filter:drop-shadow(0 3px 6px rgba(0,0,0,.6))}
+.car.est svg{opacity:.55}
+
+@media (max-height:520px){
+  #speed{font-size:44px} #street{font-size:30px} #streetBar{min-height:78px;padding:10px 16px}
+  .btn{width:58px;height:58px} #legend{top:100px}
+}
+</style>
+</head>
+<body>
+<div id="map"></div>
+
+<div id="speedBox" class="panel">
+  <div><div id="speed">0</div><div class="unit">km/h</div></div>
+  <div id="gps"><i></i><span id="gpsTxt">GPS…</span></div>
+</div>
+
+<div id="legend" class="panel"><b></b>Preferenziale</div>
+
+<div id="tools" class="panel">
+  <button class="btn" id="bTheme" title="Giorno / Notte"></button>
+  <button class="btn" id="bOrient" title="Orientamento"></button>
+  <button class="btn" id="bIn" title="Avvicina"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button class="btn" id="bOut" title="Allontana"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M5 12h14"/></svg></button>
+  <button class="btn soon" id="bNav" title="Navigatore"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l18-8-8 18-2-8z"/></svg>Naviga</button>
+</div>
+
+<div id="navPanel" class="panel">
+  <h3>Navigatore</h3>
+  <p>Qui arriverà il percorso da un punto A a un punto B. Per ora la mappa mostra dove sei, le vie e le preferenziali.</p>
+</div>
+
+<div id="streetBar" class="panel">
+  <div id="streetIcon"><svg viewBox="0 0 24 24" fill="none" stroke="#1a1100" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></div>
+  <div id="streetTxt"><div id="streetLbl">Sei in</div><div id="street">Ricerca posizione…</div></div>
+  <div id="prefBadge">🚌 Preferenziale</div>
+</div>
+
+<button class="btn" id="recenter" title="Centra"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Centra</button>
+
+<div id="toast"></div>
+
+<script src="lib/maplibre-gl.js"></script>
+<script src="lib/pmtiles.js"></script>
+<script>
+'use strict';
+/* =====================================================================
+   TAXI MAP — mappa per la guida, pensata per la notte
+   - mappa online (OpenFreeMap / OpenStreetMap) + mappa offline FVG dentro l'APK
+   - preferenziali d'Italia (dati OpenStreetMap preparati da GitHub)
+   - via attuale letta dalla mappa stessa (nessun servizio esterno)
+   - posizione stimata quando il GPS si perde (gallerie)
+   ===================================================================== */
+
+const OFFLINE_BBOX = [12.30, 45.55, 14.00, 46.66];      // Friuli Venezia Giulia
+const START = {center:[13.7768, 45.6495], zoom:14};      // Trieste
+const BASE_DIR = location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
+const $ = id => document.getElementById(id);
+const store = {
+  get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v)}catch(e){return d}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+};
+let toastT;
+function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),2600)}
+
+/* ---------------- Sorgenti dati ---------------- */
+// Lettura dei file dentro l'APK (window.AndroidMap fornito dall'app Android)
+function b64ToBuf(b64){const s=atob(b64);const u=new Uint8Array(s.length);for(let i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u.buffer}
+class AndroidSource{
+  constructor(file,key){this.file=file;this.key=key}
+  getKey(){return this.key}
+  async getBytes(offset,length){
+    const b64=window.AndroidMap.read(this.file,offset,length);
+    if(b64==null) throw new Error('lettura fallita '+this.file);
+    return {data:b64ToBuf(b64)};
+  }
+}
+const hasAndroid = f => { try{ return !!(window.AndroidMap && window.AndroidMap.has(f)); }catch(e){ return false; } };
+
+const pmProtocol = new pmtiles.Protocol();
+maplibregl.addProtocol('pmtiles', pmProtocol.tile);
+
+let offline = null;                         // mappa offline FVG (solo APK)
+if (hasAndroid('fvg.pmtiles')) offline = new pmtiles.PMTiles(new AndroidSource('fvg.pmtiles','fvg'));
+
+let onlineTpl = store.get('ofm_tpl', null); // indirizzo delle tessere online
+async function loadOnlineTemplate(){
+  try{
+    const ctl=new AbortController(); const t=setTimeout(()=>ctl.abort(),5000);
+    const r=await fetch('https://tiles.openfreemap.org/planet',{signal:ctl.signal}); clearTimeout(t);
+    const j=await r.json(); if(j.tiles&&j.tiles[0]){onlineTpl=j.tiles[0];store.set('ofm_tpl',onlineTpl)}
+  }catch(e){ /* senza internet: si usa quello salvato o solo l'offline */ }
+}
+
+function tileBounds(z,x,y){
+  const n=Math.pow(2,z), lon=x/n*360-180, lon2=(x+1)/n*360-180;
+  const lat=v=>Math.atan(Math.sinh(Math.PI*(1-2*v/n)))*180/Math.PI;
+  return [lon, lat(y+1), lon2, lat(y)];
+}
+function inOffline(z,x,y){
+  const b=tileBounds(z,x,y), o=OFFLINE_BBOX;
+  return !(b[2]<o[0]||b[0]>o[2]||b[3]<o[1]||b[1]>o[3]);
+}
+// Tessere "ibride": prima l'offline (FVG), poi internet
+maplibregl.addProtocol('ibrido', async (params, abort) => {
+  const m=params.url.match(/ibrido:\/\/(\d+)\/(\d+)\/(\d+)/); const z=+m[1],x=+m[2],y=+m[3];
+  if(offline && z>=6 && inOffline(z,x,y)){
+    try{ const r=await offline.getZxy(z,x,y,abort&&abort.signal); if(r&&r.data) return {data:r.data}; }catch(e){}
+  }
+  if(onlineTpl){
+    try{
+      const url=onlineTpl.replace('{z}',z).replace('{x}',x).replace('{y}',y);
+      const r=await fetch(url,{signal:abort&&abort.signal});
+      if(r.ok) return {data:await r.arrayBuffer()};
+    }catch(e){ if(e&&e.name==='AbortError') throw e; }
+  }
+  if(offline && z<6 && inOffline(z,x,y)){
+    try{ const r=await offline.getZxy(z,x,y); if(r&&r.data) return {data:r.data}; }catch(e){}
+  }
+  return {data:new ArrayBuffer(0)};
+});
+
+// Preferenziali: dall'APK se c'è, altrimenti dal sito
+async function prefSourceUrl(){
+  try{
+    let p;
+    if(hasAndroid('mappa/data/preferenziali.pmtiles')) p=new pmtiles.PMTiles(new AndroidSource('mappa/data/preferenziali.pmtiles','pref'));
+    else p=new pmtiles.PMTiles(BASE_DIR+'data/preferenziali.pmtiles');
+    await p.getHeader();
+    pmProtocol.add(p);
+    return 'pmtiles://'+p.source.getKey();
+  }catch(e){ return null; }
+}
+
+/* ---------------- Stile della mappa ---------------- */
+const THEMES = {
+  notte:{
+    bg:'#0b0f15', water:'#0c2133', park:'#0e1a15', building:'#161d28', buildingLine:'#1d2633',
+    minor:'#2a3441', service:'#202833', mid:'#38455a', major:'#4d5d78', motorway:'#5d7397', rail:'#2a3240',
+    casing:'#0b0f15', label:'#ffffff', halo:'#04070b', place:'#e9eff6', placeHalo:'#04070b',
+    pref:'#ffb020', prefCase:'#3a2600', current:'#6fb4ff', currentOp:0.45
+  },
+  giorno:{
+    bg:'#dde3ea', water:'#9cc3e3', park:'#c6dfc6', building:'#cdd3da', buildingLine:'#b6bec8',
+    minor:'#ffffff', service:'#f3f5f7', mid:'#ffffff', major:'#ffeab0', motorway:'#ffc970', rail:'#9aa4b0',
+    casing:'#8f9bab', label:'#0d1117', halo:'#ffffff', place:'#1b2430', placeHalo:'#ffffff',
+    pref:'#e07b00', prefCase:'#ffffff', current:'#2f7de1', currentOp:0.35
+  }
+};
+const ZW = (a,b,c,d) => ['interpolate',['exponential',1.6],['zoom'],10,a,14,b,16,c,18,d];   // larghezze strade
+const MINOR_CLASSES = ['minor','service','track'];
+
+function buildStyle(t, prefUrl){
+  const style = {
+    version:8,
+    glyphs: BASE_DIR+'fonts/{fontstack}/{range}.pbf',
+    sources:{
+      base:{type:'vector',tiles:['ibrido://{z}/{x}/{y}'],minzoom:0,maxzoom:14,
+        attribution:'© OpenStreetMap · OpenFreeMap'}
+    },
+    layers:[
+      {id:'sfondo',type:'background',paint:{'background-color':t.bg}},
+      {id:'parchi',type:'fill',source:'base','source-layer':'park',paint:{'fill-color':t.park,'fill-opacity':.8}},
+      {id:'verde',type:'fill',source:'base','source-layer':'landcover',filter:['in',['get','class'],['literal',['grass','wood']]],paint:{'fill-color':t.park,'fill-opacity':.6}},
+      {id:'acqua',type:'fill',source:'base','source-layer':'water',paint:{'fill-color':t.water}},
+      {id:'edifici',type:'fill',source:'base','source-layer':'building',minzoom:15,paint:{'fill-color':t.building,'fill-outline-color':t.buildingLine}},
+      // strade in galleria: tratteggiate e più tenui
+      {id:'gallerie',type:'line',source:'base','source-layer':'transportation',
+        filter:['all',['==',['get','brunnel'],'tunnel'],['!',['in',['get','class'],['literal',['rail','transit','path','ferry']]]]],
+        paint:{'line-color':t.mid,'line-opacity':.55,'line-width':ZW(1,4,9,20),'line-dasharray':[1.5,1]}},
+      // bordo strade (solo di giorno è visibile)
+      {id:'strade-bordo',type:'line',source:'base','source-layer':'transportation',
+        filter:['all',['!=',['get','brunnel'],'tunnel'],['!',['in',['get','class'],['literal',['rail','transit','path','ferry']]]]],
+        layout:{'line-cap':'round','line-join':'round'},
+        paint:{'line-color':t.casing,'line-width':ZW(1.5,6,12,26)}},
+      {id:'strade-minori',type:'line',source:'base','source-layer':'transportation',
+        filter:['all',['!=',['get','brunnel'],'tunnel'],['in',['get','class'],['literal',MINOR_CLASSES]]],
+        layout:{'line-cap':'round','line-join':'round'},
+        paint:{'line-color':['match',['get','class'],'service',t.service,t.minor],'line-width':ZW(.5,3.5,9,22)}},
+      {id:'strade-medie',type:'line',source:'base','source-layer':'transportation',
+        filter:['all',['!=',['get','brunnel'],'tunnel'],['in',['get','class'],['literal',['secondary','tertiary','busway']]]],
+        layout:{'line-cap':'round','line-join':'round'},
+        paint:{'line-color':t.mid,'line-width':ZW(1,5,11,24)}},
+      {id:'strade-principali',type:'line',source:'base','source-layer':'transportation',
+        filter:['all',['!=',['get','brunnel'],'tunnel'],['in',['get','class'],['literal',['primary','trunk']]]],
+        layout:{'line-cap':'round','line-join':'round'},
+        paint:{'line-color':t.major,'line-width':ZW(1.2,5.5,12,26)}},
+      {id:'autostrade',type:'line',source:'base','source-layer':'transportation',
+        filter:['all',['!=',['get','brunnel'],'tunnel'],['==',['get','class'],'motorway']],
+        layout:{'line-cap':'round','line-join':'round'},
+        paint:{'line-color':t.motorway,'line-width':ZW(1.4,6,13,28)}},
+      {id:'ferrovie',type:'line',source:'base','source-layer':'transportation',minzoom:12,
+        filter:['in',['get','class'],['literal',['rail','transit']]],
+        paint:{'line-color':t.rail,'line-width':1.5,'line-dasharray':[3,3]}},
+      // via in cui sei: evidenziata
+      {id:'via-attuale',type:'line',source:'base','source-layer':'transportation_name',
+        filter:['==',['get','name'],'___'],
+        layout:{'line-cap':'round','line-join':'round'},
+        paint:{'line-color':t.current,'line-opacity':t.currentOp,'line-width':ZW(3,10,20,40)}},
+      // linee invisibili usate solo per riconoscere le vie
+      {id:'hit-nomi',type:'line',source:'base','source-layer':'transportation_name',
+        paint:{'line-opacity':0.004,'line-width':6}},
+      {id:'hit-strade',type:'line',source:'base','source-layer':'transportation',
+        filter:['!',['in',['get','class'],['literal',['rail','transit','path','ferry']]]],
+        paint:{'line-opacity':0.004,'line-width':6}}
+    ]
+  };
+  if(prefUrl){
+    style.sources.pref={type:'vector',url:prefUrl};
+    style.layers.push(
+      {id:'pref-bordo',type:'line',source:'pref','source-layer':'preferenziali',
+        layout:{'line-cap':'round','line-join':'round'},
+        paint:{'line-color':t.prefCase,'line-width':ZW(2,6,12,22),'line-opacity':.9}},
+      {id:'pref-linea',type:'line',source:'pref','source-layer':'preferenziali',
+        layout:{'line-cap':'round','line-join':'round'},
+        paint:{'line-color':t.pref,'line-width':ZW(1.2,4,8,15)}}
+    );
+  }
+  // nomi delle vie: grandi, bianchi di notte, con bordo scuro
+  style.layers.push(
+    {id:'nomi-vie',type:'symbol',source:'base','source-layer':'transportation_name',minzoom:13,
+      filter:['!',['in',['get','class'],['literal',['rail','transit','path']]]],
+      layout:{
+        'symbol-placement':'line','text-field':['coalesce',['get','name'],['get','ref']],
+        'text-font':['Noto Sans Medium'],
+        'text-size':['interpolate',['linear'],['zoom'],13,14,15,18,16,20,17,23,18,26],
+        'text-letter-spacing':0.03,'text-max-angle':35,'symbol-spacing':320,'text-padding':4,
+        'text-pitch-alignment':'viewport','text-rotation-alignment':'map'
+      },
+      paint:{'text-color':t.label,'text-halo-color':t.halo,'text-halo-width':3,'text-halo-blur':0.3}},
+    {id:'luoghi',type:'symbol',source:'base','source-layer':'place',
+      filter:['in',['get','class'],['literal',['city','town','village','suburb','neighbourhood','quarter']]],
+      layout:{
+        'text-field':['coalesce',['get','name:it'],['get','name']],
+        'text-font':['Noto Sans Medium'],
+        'text-size':['match',['get','class'],'city',26,'town',22,'village',19,17],
+        'text-transform':'uppercase','text-letter-spacing':0.08,'text-padding':8
+      },
+      paint:{'text-color':t.place,'text-halo-color':t.placeHalo,'text-halo-width':3,'text-opacity':.9}}
+  );
+  return style;
+}
+
+/* ---------------- Impostazioni ---------------- */
+let themeMode = store.get('tm_theme','auto');     // auto | notte | giorno
+let orient = store.get('tm_orient','direzione');  // direzione | nord
+let activeTheme = null;
+let prefUrl = null;
+
+// Posizione del sole: di notte (sole sotto l'orizzonte) → tema notte
+function sunElevation(date, lat, lon){
+  const rad=Math.PI/180, d=(date - Date.UTC(2000,0,1,12))/864e5;
+  const g=(357.529+0.98560028*d)*rad, q=280.459+0.98564736*d;
+  const L=(q+1.915*Math.sin(g)+0.020*Math.sin(2*g))*rad, e=(23.439-0.00000036*d)*rad;
+  const RA=Math.atan2(Math.cos(e)*Math.sin(L),Math.cos(L)), dec=Math.asin(Math.sin(e)*Math.sin(L));
+  const GMST=(18.697374558+24.06570982441908*d)%24;
+  const H=((GMST*15+lon)*rad - RA);
+  return Math.asin(Math.sin(lat*rad)*Math.sin(dec)+Math.cos(lat*rad)*Math.cos(dec)*Math.cos(H))/rad;
+}
+function wantedTheme(){
+  if(themeMode!=='auto') return themeMode;
+  const p = pos || {lat:START.center[1], lng:START.center[0]};
+  return sunElevation(new Date(), p.lat, p.lng) < -3 ? 'notte' : 'giorno';
+}
+const ICONS = {
+  auto:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 3a9 9 0 1 0 0 18z" fill="currentColor"/><circle cx="12" cy="12" r="9"/></svg>Auto',
+  notte:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>Notte',
+  giorno:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>Giorno',
+  direzione:'<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2l7 19-7-4-7 4z"/></svg>Avanti',
+  nord:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M12 2l6 18-6-4-6 4z"/><text x="12" y="14" font-size="7" text-anchor="middle" fill="currentColor" stroke="none" font-weight="900">N</text></svg>Nord'
+};
+function renderButtons(){ $('bTheme').innerHTML=ICONS[themeMode]; $('bOrient').innerHTML=ICONS[orient]; }
+
+/* ---------------- Mappa ---------------- */
+const map = new maplibregl.Map({
+  container:'map', style:{version:8,sources:{},layers:[{id:'s',type:'background',paint:{'background-color':'#0b0f15'}}]},
+  center:START.center, zoom:START.zoom, attributionControl:{compact:true},
+  maxZoom:19, minZoom:4, pitchWithRotate:false, dragRotate:false, fadeDuration:150
+});
+map.touchZoomRotate.disableRotation();
+
+function applyTheme(force){
+  const want = wantedTheme();
+  if(!force && want===activeTheme) return;
+  activeTheme = want;
+  document.body.classList.toggle('day', want==='giorno');
+  document.querySelector('meta[name=theme-color]').content = THEMES[want].bg;
+  map.setStyle(buildStyle(THEMES[want], prefUrl));
+  map.once('styledata', ()=>{ if(currentName) setCurrentHighlight(currentName); });
+}
+
+/* ---------------- Marker auto ---------------- */
+const carEl = document.createElement('div');
+carEl.className='car';
+carEl.innerHTML='<svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" fill="#6fb4ff" fill-opacity=".18"/><path d="M32 8 L50 52 L32 42 L14 52 Z" fill="#6fb4ff" stroke="#ffffff" stroke-width="3.5" stroke-linejoin="round"/></svg>';
+const carMarker = new maplibregl.Marker({element:carEl, rotationAlignment:'map', pitchAlignment:'map'});
+let markerAdded=false;
+
+/* ---------------- Posizione ---------------- */
+let pos=null;          // posizione mostrata {lng,lat,heading,speed}
+let fix=null;          // ultima posizione GPS vera {lng,lat,speed,heading,t}
+let prevFix=null;
+let estimating=false;
+let following=true;
+let lastTick=Date.now();
+
+const R=6371000, rad=Math.PI/180;
+function distM(a,b){const dLat=(b.lat-a.lat)*rad,dLng=(b.lng-a.lng)*rad;const x=Math.sin(dLat/2)**2+Math.cos(a.lat*rad)*Math.cos(b.lat*rad)*Math.sin(dLng/2)**2;return 2*R*Math.asin(Math.sqrt(x))}
+function bearing(a,b){const y=Math.sin((b.lng-a.lng)*rad)*Math.cos(b.lat*rad);const x=Math.cos(a.lat*rad)*Math.sin(b.lat*rad)-Math.sin(a.lat*rad)*Math.cos(b.lat*rad)*Math.cos((b.lng-a.lng)*rad);return (Math.atan2(y,x)/rad+360)%360}
+function move(p,dist,brg){const d=dist/R,b=brg*rad,l1=p.lat*rad,g1=p.lng*rad;const l2=Math.asin(Math.sin(l1)*Math.cos(d)+Math.cos(l1)*Math.sin(d)*Math.cos(b));const g2=g1+Math.atan2(Math.sin(b)*Math.sin(d)*Math.cos(l1),Math.cos(d)-Math.sin(l1)*Math.sin(l2));return {lat:l2/rad,lng:((g2/rad)+540)%360-180}}
+const angDiff=(a,b)=>{const d=Math.abs(((a-b)%360+360)%360);return d>180?360-d:d};
+
+function onFix(p){
+  const c=p.coords, now=Date.now();
+  const f={lng:c.longitude,lat:c.latitude,acc:c.accuracy||30,t:now,speed:null,heading:null};
+  if(c.speed!=null && !isNaN(c.speed)) f.speed=c.speed;
+  if(c.heading!=null && !isNaN(c.heading) && (f.speed==null||f.speed>1)) f.heading=c.heading;
+  if(prevFix){
+    const d=distM(prevFix,f), dt=(now-prevFix.t)/1000;
+    if(f.speed==null && dt>0.3) f.speed=d/dt;
+    if(f.heading==null && d>4) f.heading=bearing(prevFix,f);
+  }
+  if(f.heading==null) f.heading = fix ? fix.heading : 0;
+  if(f.speed==null) f.speed = 0;
+  if(f.speed<0.8 && fix) f.heading = fix.heading;  // fermo: tieni la direzione
+  prevFix=f; fix=f; estimating=false;
+  pos={lng:f.lng,lat:f.lat,heading:f.heading,speed:f.speed};
+  setGps('ok');
+  update(true);
+}
+function onFixError(e){
+  if(e && e.code===1) setGps('bad','Permesso negato');
+  else if(!fix) setGps('bad','GPS assente');
+}
+function setGps(state,txt){
+  const g=$('gps'); g.className=state==='ok'?'ok':state==='est'?'est':'';
+  $('gpsTxt').textContent = txt || (state==='ok'?'GPS':state==='est'?'Stimata':'GPS assente');
+  $('speed').classList.toggle('est', state==='est');
+  carEl.classList.toggle('est', state==='est');
+}
+
+// Ogni secondo: se il GPS tace, stima la posizione seguendo la strada
+setInterval(()=>{
+  const now=Date.now(), dt=(now-lastTick)/1000; lastTick=now;
+  if(!fix) return;
+  const silent = now-fix.t;
+  if(silent>4000 && silent<180000 && fix.speed>1.5 && pos){
+    estimating=true;
+    let next = move(pos, fix.speed*dt, pos.heading);
+    const snap = snapToRoad(next, pos.heading);
+    if(snap){ next={lng:snap.lng,lat:snap.lat}; pos.heading=snap.heading; }
+    pos={...pos, lng:next.lng, lat:next.lat};
+    setGps('est');
+    update(false);
+  } else if(silent>=180000 && estimating){
+    estimating=false; setGps('bad','GPS assente');
+  }
+  if(themeMode==='auto') applyTheme(false);
+},1000);
+
+/* Strada più vicina (dalle linee della mappa) */
+function nearestLine(p, heading, layer, maxM){
+  if(!map.getLayer(layer)) return null;
+  const pt=map.project([p.lng,p.lat]);
+  const feats=map.queryRenderedFeatures([[pt.x-45,pt.y-45],[pt.x+45,pt.y+45]],{layers:[layer]});
+  const kx=Math.cos(p.lat*rad)*111320, ky=110540;
+  let best=null;
+  for(const f of feats){
+    const g=f.geometry; const lines = g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[];
+    for(const ln of lines){
+      for(let i=0;i<ln.length-1;i++){
+        const ax=(ln[i][0]-p.lng)*kx, ay=(ln[i][1]-p.lat)*ky, bx=(ln[i+1][0]-p.lng)*kx, by=(ln[i+1][1]-p.lat)*ky;
+        const vx=bx-ax, vy=by-ay, L2=vx*vx+vy*vy; if(L2<0.01) continue;
+        let t=-(ax*vx+ay*vy)/L2; t=Math.max(0,Math.min(1,t));
+        const qx=ax+t*vx, qy=ay+t*vy, d=Math.hypot(qx,qy);
+        let segB=(Math.atan2(vx,vy)/rad+360)%360;
+        if(heading!=null && angDiff(segB,heading)>90) segB=(segB+180)%360;
+        const pen = heading!=null && pos && pos.speed>2 ? angDiff(segB,heading)/90*15 : 0;
+        const score=d+pen;
+        if(d<=maxM && (!best||score<best.score)) best={score,d,heading:segB,props:f.properties,
+          lng:p.lng+qx/kx, lat:p.lat+qy/ky};
+      }
+    }
+  }
+  return best;
+}
+function snapToRoad(p, heading){
+  const b=nearestLine(p, heading, 'hit-strade', 30);
+  if(!b || angDiff(b.heading,heading)>60) return null;
+  return b;
+}
+
+/* Via attuale + preferenziale */
+let currentName=null;
+function setCurrentHighlight(name){
+  if(map.getLayer('via-attuale')) map.setFilter('via-attuale',['==',['get','name'],name||'___']);
+}
+function updateStreet(){
+  if(!pos) return;
+  const b=nearestLine(pos, pos.heading, 'hit-nomi', 35);
+  let name=null;
+  if(b){ name=b.props.name || b.props['name:it'] || b.props.ref || null; }
+  if(name!==currentName){
+    currentName=name;
+    $('street').textContent = name || (map.getZoom()<13?'Avvicina la mappa':'Via senza nome');
+    setCurrentHighlight(name);
+  }
+  const onPref = !!nearestLine(pos, pos.heading, 'pref-linea', 12);
+  $('prefBadge').classList.toggle('on', onPref);
+}
+
+/* Telecamera: segue l'auto */
+function autoZoom(speed){ const k=speed*3.6; return k<25?17.2:k<50?16.6:k<80?15.8:k<110?15.0:14.3; }
+function update(real){
+  if(!pos) return;
+  if(!markerAdded){ carMarker.setLngLat([pos.lng,pos.lat]).addTo(map); markerAdded=true; }
+  carMarker.setLngLat([pos.lng,pos.lat]).setRotation(pos.heading||0);
+  $('speed').textContent = Math.round((fix?fix.speed:0)*3.6);
+  if(following){
+    const h=map.getContainer().clientHeight;
+    map.easeTo({center:[pos.lng,pos.lat], zoom:autoZoom(fix?fix.speed:0),
+      bearing: orient==='direzione' ? (pos.heading||0) : 0,
+      padding:{top:Math.round(h*0.32),bottom:0,left:0,right:0},
+      duration: real?900:950, easing:t=>t});
+  }
+  updateStreet();
+}
+
+/* ---------------- Pulsanti ---------------- */
+$('bTheme').onclick=()=>{
+  themeMode = themeMode==='auto'?'notte':themeMode==='notte'?'giorno':'auto';
+  store.set('tm_theme',themeMode); renderButtons(); applyTheme(true);
+  toast(themeMode==='auto'?'Giorno/notte automatico':themeMode==='notte'?'Modalità notte':'Modalità giorno');
+};
+$('bOrient').onclick=()=>{
+  orient = orient==='direzione'?'nord':'direzione';
+  store.set('tm_orient',orient); renderButtons();
+  toast(orient==='direzione'?'La mappa gira con la strada':'Nord sempre in alto');
+  following=true; $('recenter').classList.remove('on'); update(true);
+};
+$('bIn').onclick=()=>{following=false;$('recenter').classList.add('on');map.zoomIn()};
+$('bOut').onclick=()=>{following=false;$('recenter').classList.add('on');map.zoomOut()};
+$('recenter').onclick=()=>{following=true;$('recenter').classList.remove('on');update(true)};
+$('bNav').onclick=()=>$('navPanel').classList.toggle('on');
+map.on('dragstart',()=>{following=false;$('recenter').classList.add('on')});
+
+/* ---------------- Avvio ---------------- */
+(async function start(){
+  renderButtons();
+  await loadOnlineTemplate();
+  prefUrl = await prefSourceUrl();
+  if(!prefUrl) $('legend').style.display='none';
+  applyTheme(true);
+  if(!offline && !onlineTpl) toast('Nessuna connessione: la mappa apparirà quando torna internet');
+  if('geolocation' in navigator){
+    navigator.geolocation.watchPosition(onFix, onFixError, {enableHighAccuracy:true, maximumAge:1000, timeout:20000});
+  } else setGps('bad','GPS non disponibile');
+  if('serviceWorker' in navigator && location.protocol==='https:' && !location.host.includes('androidplatform')){
+    navigator.serviceWorker.register('sw.js').catch(()=>{});
+  }
+})();
+</script>
+</body>
+</html>

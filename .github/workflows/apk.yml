@@ -7,7 +7,7 @@ name: Crea APK
 on:
   push:
     branches: [main]
-    paths: ['android/**', '.github/workflows/apk.yml']
+    paths: ['android/**', 'mappa/**', '.github/workflows/apk.yml']
   workflow_dispatch:
 
 permissions:
@@ -23,6 +23,16 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Metti la mappa dentro l'APK di Taxi Map
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p android/app/src/map/assets
+          cp -r mappa android/app/src/map/assets/mappa
+          gh release download dati-mappa -p fvg.pmtiles -D android/app/src/map/assets --clobber \
+            || echo "Mappa offline non ancora pronta: l'APK userà solo la mappa online"
+          du -sh android/app/src/map/assets/* || true
 
       - uses: gradle/actions/setup-gradle@v4
         with:

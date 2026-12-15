@@ -27,7 +27,7 @@ android {
         map {
             dimension 'app'
             applicationId 'it.taxiconti.map'
-            buildConfigField 'String', 'APP_URL', '"https://taxi-map.netlify.app/"'
+            buildConfigField 'String', 'APP_URL', '"https://konipowa.github.io/taxi-conti/mappa/"'
             buildConfigField 'boolean', 'ALLOW_EXTERNAL', 'true'
             resValue 'string', 'app_name', 'Taxi Map'
         }
@@ -50,6 +50,11 @@ android {
             signingConfig signingConfigs.fixed
         }
     }
+    // I file della mappa restano non compressi: l'app li legge a pezzi, veloce
+    androidResources {
+        noCompress 'pmtiles', 'pbf'
+    }
+
     // I controlli automatici di Android non devono bloccare la creazione dell'APK
     lint {
         checkReleaseBuilds false

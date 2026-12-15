@@ -3,6 +3,7 @@ package it.taxiconti.app;
 import android.Manifest;
 import android.app.Activity;
 import android.content.ContentValues;
+import android.content.res.AssetFileDescriptor;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
@@ -11,6 +12,8 @@ import android.location.LocationListener;
 import android.location.LocationManager;
 import android.os.Looper;
 import android.provider.Settings;
+import android.util.Base64;
+import android.webkit.WebResourceResponse;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -28,10 +31,16 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
 
+import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
 import java.io.ByteArrayOutputStream;
+import java.io.FileInputStream;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.util.HashMap;
+import java.util.Map;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -50,6 +59,13 @@ public class MainActivity extends Activity {
 
     private WebView web;
     private String host;
+
+    // Copia della mappa dentro l'APK (funziona senza internet)
+    private static final String OFFLINE_HOST = "appassets.androidplatform.net";
+    private static final String OFFLINE_URL = "https://" + OFFLINE_HOST + "/assets/mappa/index.html";
+    private WebViewAssetLoader assetLoader;
+    private final Map<String, FileChannel> channels = new HashMap<>();
+    private final Map<String, Long> starts = new HashMap<>();
 
     // Richiesta di posizione della pagina, in attesa della risposta dell'utente
     private String pendingGeoOrigin;
@@ -121,16 +137,32 @@ public class MainActivity extends Activity {
             }
         });
 
+        assetLoader = new WebViewAssetLoader.Builder()
+                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .build();
+
         web.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 return handleUrl(r.getUrl().toString(), false);
             }
 
-            // Senza internet all'avvio: pagina semplice con tasto Riprova
+            // File dentro l'APK (pagina offline della mappa)
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
+                return assetLoader.shouldInterceptRequest(r.getUrl());
+            }
+
+            // Senza internet all'avvio: Taxi Map usa la copia dentro l'APK, Taxi Km mostra "Riprova"
             @Override
             public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
-                if (r.isForMainFrame()) showOffline();
+                if (!r.isForMainFrame()) return;
+                String failed = r.getUrl().toString();
+                if (BuildConfig.ALLOW_EXTERNAL && hasAsset("mappa/index.html") && !failed.startsWith(OFFLINE_URL)) {
+                    v.loadUrl(OFFLINE_URL);
+                } else {
+                    showOffline();
+                }
             }
 
             // Riserva per WebView vecchie: inserisce lo script GPS appena la pagina parte
@@ -152,6 +184,7 @@ public class MainActivity extends Activity {
             lm = (LocationManager) getSystemService(LOCATION_SERVICE);
             geoScript = readAsset("native-geo.js");
             web.addJavascriptInterface(new GeoBridge(), "AndroidGeo");
+            web.addJavascriptInterface(new MapBridge(), "AndroidMap");
             if (geoScript != null && docStartSupported()) {
                 try {
                     WebViewCompat.addDocumentStartJavaScript(web, geoScript, Collections.singleton("*"));
@@ -199,7 +232,7 @@ public class MainActivity extends Activity {
         String h = u.getHost();
 
         // Pagine dell'app: restano dentro (se arrivano da una "nuova finestra", le apriamo qui)
-        if (h != null && h.equals(host) && (scheme.equals("https") || scheme.equals("http"))) {
+        if (h != null && (h.equals(host) || h.equals(OFFLINE_HOST)) && (scheme.equals("https") || scheme.equals("http"))) {
             if (fromNewWindow) web.loadUrl(url);
             return false;
         }
@@ -320,6 +353,52 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         stopGps();
         super.onDestroy();
+    }
+
+    private boolean hasAsset(String name) {
+        try (AssetFileDescriptor fd = getAssets().openFd(name)) {
+            return fd.getLength() > 0;
+        } catch (Exception e) {
+            try (InputStream in = getAssets().open(name)) { return true; } catch (Exception e2) { return false; }
+        }
+    }
+
+    /** Legge un pezzo di un file della mappa dentro l'APK (deve essere non compresso) */
+    private String readAssetRange(String name, long offset, int length) {
+        try {
+            FileChannel ch;
+            long start;
+            synchronized (channels) {
+                ch = channels.get(name);
+                if (ch == null) {
+                    AssetFileDescriptor fd = getAssets().openFd(name);
+                    ch = new FileInputStream(fd.getFileDescriptor()).getChannel();
+                    channels.put(name, ch);
+                    starts.put(name, fd.getStartOffset());
+                }
+                start = starts.get(name);
+            }
+            ByteBuffer buf = ByteBuffer.allocate(length);
+            long p = start + offset;
+            while (buf.hasRemaining()) {
+                int n = ch.read(buf, p + buf.position());
+                if (n <= 0) break;
+            }
+            return Base64.encodeToString(buf.array(), 0, buf.position(), Base64.NO_WRAP);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** window.AndroidMap: la pagina legge la mappa offline e le preferenziali dall'APK */
+    public class MapBridge {
+        @JavascriptInterface
+        public boolean has(String name) { return hasAsset(name); }
+
+        @JavascriptInterface
+        public String read(String name, double offset, double length) {
+            return readAssetRange(name, (long) offset, (int) length);
+        }
     }
 
     /** Chiamato dallo script del sito */

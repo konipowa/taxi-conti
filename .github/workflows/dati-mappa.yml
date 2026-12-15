@@ -1,0 +1,125 @@
+# Prepara da solo i dati della mappa da OpenStreetMap:
+#  1) mappa offline del Friuli Venezia Giulia (va dentro l'APK di Taxi Map)
+#  2) preferenziali di tutta Italia (sito + APK)
+#  3) caratteri per le scritte della mappa
+# Gira una volta al mese, oppure a mano da "Actions" → "Dati mappa" → "Run workflow".
+name: Dati mappa
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 2 * *'          # il 2 di ogni mese alle 3:17
+  push:
+    branches: [main]
+    paths: ['.github/workflows/dati-mappa.yml', 'scripts/filtra_preferenziali.py']
+
+permissions:
+  contents: write
+  pages: write
+  actions: write
+
+concurrency:
+  group: dati-mappa
+  cancel-in-progress: false
+
+jobs:
+  mappa-offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Scarica Planetiler
+        run: wget -q -O planetiler.jar https://github.com/onthegomap/planetiler/releases/latest/download/planetiler.jar
+
+      - name: Crea mappa del Friuli Venezia Giulia
+        run: |
+          java -Xmx10g -jar planetiler.jar \
+            --download --area=nord-est \
+            --bounds=12.30,45.55,14.00,46.66 \
+            --languages=it,sl,hr,de,en \
+            --output=fvg.pmtiles --force
+          ls -lh fvg.pmtiles
+
+      - name: Pubblica (release "dati-mappa")
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view dati-mappa >/dev/null 2>&1 || \
+            gh release create dati-mappa --prerelease --title "Dati mappa (uso interno)" \
+              --notes "File usati per creare l'APK di Taxi Map. Non serve scaricarli."
+          gh release upload dati-mappa fvg.pmtiles --clobber
+
+  preferenziali:
+    runs-on: ubuntu-latest
+    needs: mappa-offline
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Strumenti
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq osmium-tool build-essential libsqlite3-dev zlib1g-dev
+          git clone --depth 1 https://github.com/felt/tippecanoe.git /tmp/tippecanoe
+          make -C /tmp/tippecanoe -j"$(nproc)" >/dev/null
+          sudo make -C /tmp/tippecanoe install >/dev/null
+          tippecanoe --version
+
+      - name: Scarica OpenStreetMap Italia
+        run: wget -q -O italia.osm.pbf https://download.geofabrik.de/europe/italy-latest.osm.pbf && ls -lh italia.osm.pbf
+
+      - name: Estrai le preferenziali
+        run: |
+          osmium tags-filter italia.osm.pbf \
+            w/highway=busway \
+            w/busway w/busway:left w/busway:right w/busway:both \
+            w/bus:lanes w/psv:lanes w/taxi:lanes \
+            w/bus:lanes:forward w/bus:lanes:backward w/psv:lanes:forward w/psv:lanes:backward \
+            w/lanes:bus w/lanes:psv w/lanes:bus:forward w/lanes:bus:backward w/lanes:psv:forward w/lanes:psv:backward \
+            w/bus=designated,yes w/psv=designated,yes w/taxi=designated,yes \
+            -o filtrate.osm.pbf --overwrite
+          osmium export filtrate.osm.pbf -f geojsonseq --geometry-types=linestring -o strade.geojsonseq --overwrite
+          python3 scripts/filtra_preferenziali.py strade.geojsonseq preferenziali.geojsonseq
+          tippecanoe -o preferenziali.pmtiles -l preferenziali -Z9 -z14 \
+            --no-tile-size-limit --no-feature-limit --force preferenziali.geojsonseq
+          mkdir -p mappa/data
+          cp preferenziali.pmtiles mappa/data/preferenziali.pmtiles
+          ls -lh mappa/data
+
+      - name: Caratteri per le scritte
+        run: |
+          git clone --depth 1 https://github.com/protomaps/basemaps-assets.git /tmp/assets
+          for font in "Noto Sans Regular" "Noto Sans Medium"; do
+            mkdir -p "mappa/fonts/$font"
+            for r in 0-255 256-511 512-767 768-1023 1024-1279 8192-8447; do
+              cp "/tmp/assets/fonts/$font/$r.pbf" "mappa/fonts/$font/" 2>/dev/null || echo "manca $font $r"
+            done
+          done
+          du -sh mappa/fonts
+
+      - name: Salva nel repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add mappa/data mappa/fonts
+          if git diff --cached --quiet; then
+            echo "Nessun cambiamento nei dati"
+          else
+            git commit -m "Dati mappa aggiornati ($(date +%Y-%m-%d))"
+            git push
+            # aggiorna il sito (i push automatici non lo fanno da soli)
+            gh api -X POST "repos/${{ github.repository }}/pages/builds" || true
+          fi
+
+      - name: Rifai gli APK con i dati nuovi
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run apk.yml --ref main
