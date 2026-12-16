@@ -1,11 +1,27 @@
 # Taxi Conti
 
-Web app per segnare i km del conducente e calcolare la quota da pagare.
+App di bordo per un taxi: segna i km del conducente, calcola la quota da pagare e tiene i conti di benzina e spese. In più, una mappa di guida pensata per la notte.
 
-- **Tablet in macchina**: si apre con il link speciale (Area titolare → Tablet). Nessun login, solo la schermata dei km.
-- **Titolare**: apre il link normale e accede con email e password. Gestisce storico, prezzo ogni 100 km, cassa benzina, conducenti.
+Nata per un'attività di taxi di famiglia e **in uso ogni giorno** sul tablet di bordo.
 
-Dati su Supabase. Il file `database.sql` crea tabelle e sicurezza (da eseguire una volta nel SQL Editor).
+## Cosa fa
+
+- **Tablet in macchina**: si apre con un link speciale, senza login. Il conducente vede solo la schermata dei km.
+- **Area titolare**: accesso con email e password. Storico, prezzo ogni 100 km, cassa benzina, gestione conducenti.
+- **App Android** che si aggiorna da sola, senza reinstallare.
+- **Taxi Map**: mappa di guida per la notte, anche senza internet in Friuli Venezia Giulia, con le corsie preferenziali di tutta Italia.
+
+## Tecnologia
+
+- Web app (PWA) in HTML e JavaScript, ospitata su GitHub Pages
+- [Supabase](https://supabase.com/) per login e database, con regole di sicurezza per riga (RLS)
+- APK Android costruito in automatico da GitHub Actions
+- Mappe con MapLibre e PMTiles, dati OpenStreetMap aggiornati ogni mese da un workflow automatico
+- Progettata e sviluppata con l'aiuto dell'IA
+
+## Come si usa
+
+Il file `database.sql` crea tabelle e sicurezza (da eseguire una volta nel SQL Editor di Supabase).
 
 La chiave nel codice è la *publishable key*: è pubblica per natura. I dati sono protetti dalle regole di sicurezza del database.
 
@@ -31,3 +47,7 @@ Mappa per la guida, pensata per la notte: `mappa/` → https://konipowa.github.i
 - Friuli Venezia Giulia completo **dentro l'APK** (funziona senza internet).
 - Preferenziali di tutta Italia (dati OpenStreetMap, aggiornati ogni mese dal workflow `Dati mappa`).
 - Via attuale in grande, velocità, modalità notte automatica, posizione stimata in galleria.
+
+---
+
+© Nico (Kamy) — tutti i diritti riservati. Il codice è visibile ma non può essere copiato o riusato senza permesso. Le librerie di terze parti (MapLibre, PMTiles, font) mantengono le loro licenze. Mappe © contributori OpenStreetMap.
