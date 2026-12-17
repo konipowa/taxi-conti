@@ -176,24 +176,33 @@ function inOffline(z,x,y){
   const b=tileBounds(z,x,y), o=OFFLINE_BBOX;
   return !(b[2]<o[0]||b[0]>o[2]||b[3]<o[1]||b[1]>o[3]);
 }
-// Tessere "ibride": prima l'offline (FVG), poi internet.
-// NB: all'offline NON si passa il segnale di annullamento: la libreria pmtiles condivide le letture
-// tra più tessere e un annullamento resterebbe "in memoria" svuotando un'intera zona.
+// Tessere "ibride": PRIMA internet (mappa completa di tutta Europa), se manca o è lenta → mappa offline FVG.
+// (La mappa offline copre un rettangolo che include anche un pezzo di Slovenia, ma con le sole strade
+//  italiane: per questo l'offline si usa solo come riserva.)
+// NB: all'offline NON si passa il segnale di annullamento (pmtiles condivide le letture tra tessere).
+const ONLINE_TIMEOUT = 4000;
 maplibregl.addProtocol('ibrido', async (params, abort) => {
   const m=params.url.match(/ibrido:\/\/(\d+)\/(\d+)\/(\d+)/); const z=+m[1],x=+m[2],y=+m[3];
-  let offlineFailed=false;
-  if(offline && inOffline(z,x,y)){
-    try{ const r=await offline.getZxy(z,x,y); if(r&&r.data) return {data:r.data}; }
-    catch(e){ offlineFailed=true; }
-  }
-  if(onlineTpl){
+  if(onlineTpl && navigator.onLine!==false){
+    const ctl=new AbortController();
+    const t=setTimeout(()=>ctl.abort(), ONLINE_TIMEOUT);
+    const stop=()=>ctl.abort();
+    if(abort&&abort.signal) abort.signal.addEventListener('abort', stop);
     try{
       const url=onlineTpl.replace('{z}',z).replace('{x}',x).replace('{y}',y);
-      const r=await fetch(url,{signal:abort&&abort.signal});
-      if(r.ok) return {data:await r.arrayBuffer()};
-    }catch(e){ if(e&&e.name==='AbortError') throw e; }
+      const r=await fetch(url,{signal:ctl.signal});
+      if(r.ok){ const data=await r.arrayBuffer(); clearTimeout(t); return {data}; }
+    }catch(e){
+      if(abort&&abort.signal&&abort.signal.aborted) throw e;      // la mappa non serve più questa tessera
+    }finally{
+      clearTimeout(t);
+      if(abort&&abort.signal) abort.signal.removeEventListener('abort', stop);
+    }
   }
-  if(offlineFailed) throw new Error('tessera non disponibile');   // riproverà più tardi
+  if(offline && inOffline(z,x,y)){
+    try{ const r=await offline.getZxy(z,x,y); if(r&&r.data) return {data:r.data}; }
+    catch(e){ throw new Error('tessera non disponibile'); }        // riproverà più tardi
+  }
   return {data:new ArrayBuffer(0)};
 });
 
