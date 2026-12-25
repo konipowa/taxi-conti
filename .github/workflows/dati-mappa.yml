@@ -1,5 +1,5 @@
 # Prepara da solo i dati della mappa da OpenStreetMap:
-#  1) mappa offline del Friuli Venezia Giulia (va dentro l'APK di Taxi Map)
+#  1) mappa offline di Friuli Venezia Giulia + Slovenia occidentale (va dentro l'APK di Taxi Map)
 #  2) preferenziali di tutta Italia (sito + APK)
 #  3) caratteri per le scritte della mappa
 # Gira una volta al mese, oppure a mano da "Actions" → "Dati mappa" → "Run workflow".
@@ -35,7 +35,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Si rifà solo una volta al mese (dal 2) o se manca
-          if [ "${{ github.event_name }}" != "schedule" ] && gh release view dati-mappa --json assets -q '.assets[].name' 2>/dev/null | grep -q fvg.pmtiles; then
+          if [ "${{ github.event_name }}" != "schedule" ] && gh release view dati-mappa --json assets -q '.assets[].name' 2>/dev/null | grep -q offline.pmtiles; then
             echo "salta=1" >> "$GITHUB_OUTPUT"; echo "Mappa offline già pronta"
           fi
 
@@ -49,15 +49,25 @@ jobs:
         if: steps.check.outputs.salta != '1'
         run: wget -q -O planetiler.jar https://github.com/onthegomap/planetiler/releases/latest/download/planetiler.jar
 
-      - name: Crea mappa del Friuli Venezia Giulia
+      - name: Scarica OpenStreetMap (Nord-Est Italia + Slovenia)
+        if: steps.check.outputs.salta != '1'
+        timeout-minutes: 40
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+          wget -q --tries=3 --timeout=60 -O nordest.osm.pbf https://download.geofabrik.de/europe/italy/nord-est-latest.osm.pbf
+          wget -q --tries=3 --timeout=60 -O slovenia.osm.pbf https://download.geofabrik.de/europe/slovenia-latest.osm.pbf
+          osmium merge nordest.osm.pbf slovenia.osm.pbf -o unito.osm.pbf --overwrite
+          ls -lh *.osm.pbf
+
+      - name: Crea mappa offline (FVG + Slovenia occidentale)
         if: steps.check.outputs.salta != '1'
         run: |
           java -Xmx10g -jar planetiler.jar \
-            --download --area=nord-est \
-            --bounds=12.30,45.55,14.00,46.66 \
+            --osm-path=unito.osm.pbf --download \
+            --bounds=12.30,45.42,14.60,46.66 \
             --languages=it,sl,hr,de,en \
-            --output=fvg.pmtiles --force
-          ls -lh fvg.pmtiles
+            --output=offline.pmtiles --force
+          ls -lh offline.pmtiles
 
       - name: Pubblica (release "dati-mappa")
         if: steps.check.outputs.salta != '1'
@@ -67,7 +77,7 @@ jobs:
           gh release view dati-mappa >/dev/null 2>&1 || \
             gh release create dati-mappa --prerelease --title "Dati mappa (uso interno)" \
               --notes "File usati per creare l'APK di Taxi Map. Non serve scaricarli."
-          gh release upload dati-mappa fvg.pmtiles --clobber
+          gh release upload dati-mappa offline.pmtiles --clobber
 
   preferenziali:
     runs-on: ubuntu-latest

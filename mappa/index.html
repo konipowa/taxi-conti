@@ -127,7 +127,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
    - posizione stimata quando il GPS si perde (gallerie)
    ===================================================================== */
 
-const OFFLINE_BBOX = [12.30, 45.55, 14.00, 46.66];      // Friuli Venezia Giulia
+const OFFLINE_BBOX = [12.30, 45.42, 14.60, 46.66];      // FVG + Slovenia occidentale
 const START = {center:[13.7768, 45.6495], zoom:14};      // Trieste
 const BASE_DIR = location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
 const $ = id => document.getElementById(id);
@@ -206,6 +206,24 @@ maplibregl.addProtocol('ibrido', async (params, abort) => {
   return {data:new ArrayBuffer(0)};
 });
 
+// Caratteri delle scritte: prima quelli dentro l'APK, poi internet.
+// Se un carattere manca, si risponde "vuoto": la mappa disegna comunque le strade
+// (altrimenti MapLibre scarta tutta la zona e lo schermo resta vuoto).
+maplibregl.addProtocol('glifi', async (params) => {
+  const m=params.url.match(/glifi:\/\/(.+)\/(\d+-\d+)\.pbf/);
+  if(!m) return {data:new ArrayBuffer(0)};
+  const font=decodeURIComponent(m[1]), range=m[2];
+  const file='mappa/fonts/'+font+'/'+range+'.pbf';
+  if(hasAndroid(file)){
+    try{ const b64=window.AndroidMap.read(file,0,1048576); if(b64) return {data:b64ToBuf(b64)}; }catch(e){}
+  }
+  try{
+    const r=await fetch(BASE_DIR+'fonts/'+encodeURIComponent(font)+'/'+range+'.pbf');
+    if(r.ok) return {data:await r.arrayBuffer()};
+  }catch(e){}
+  return {data:new ArrayBuffer(0)};
+});
+
 // Preferenziali: dall'APK se c'è, altrimenti dal sito
 async function prefSourceUrl(){
   try{
@@ -239,7 +257,7 @@ const MINOR_CLASSES = ['minor','service','track'];
 function buildStyle(t, prefUrl){
   const style = {
     version:8,
-    glyphs: BASE_DIR+'fonts/{fontstack}/{range}.pbf',
+    glyphs: 'glifi://{fontstack}/{range}.pbf',
     sources:{
       base:{type:'vector',tiles:['ibrido://{z}/{x}/{y}'],minzoom:0,maxzoom:14,
         attribution:'© OpenStreetMap · OpenFreeMap'}

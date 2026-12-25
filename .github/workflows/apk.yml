@@ -30,7 +30,9 @@ jobs:
         run: |
           mkdir -p android/app/src/map/assets
           cp -r mappa android/app/src/map/assets/mappa
-          gh release download dati-mappa -p fvg.pmtiles -D android/app/src/map/assets --clobber \
+          # mappa offline: FVG + Slovenia occidentale (dentro l'app si chiama sempre fvg.pmtiles)
+          gh release download dati-mappa -p offline.pmtiles -O android/app/src/map/assets/fvg.pmtiles --clobber \
+            || gh release download dati-mappa -p fvg.pmtiles -D android/app/src/map/assets --clobber \
             || echo "Mappa offline non ancora pronta: l'APK userà solo la mappa online"
           du -sh android/app/src/map/assets/* || true
 
