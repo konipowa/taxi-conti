@@ -1,7 +1,10 @@
 // Taxi Map: tiene in memoria la mappa già vista, così funziona anche con segnale scarso.
-const CACHE = 'taxi-map-v1';
+const CACHE = 'taxi-map-v2';
 const TILES = 'taxi-map-tessere-v1';
-const SHELL = ['./', './index.html', './lib/maplibre-gl.js', './lib/maplibre-gl.css', './lib/pmtiles.js'];
+const FONT = './fonts/Noto%20Sans%20Medium/';
+// caratteri più usati (lettere italiane, slovene, croate, simboli): così i nomi si vedono anche senza internet
+const SHELL = ['./', './index.html', './lib/maplibre-gl.js', './lib/maplibre-gl.css', './lib/pmtiles.js',
+  FONT + '0-255.pbf', FONT + '256-511.pbf', FONT + '512-767.pbf', FONT + '768-1023.pbf', FONT + '8192-8447.pbf'];
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -71,6 +71,12 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 #navPanel h3{margin:0 0 8px;font-size:22px}
 #navPanel p{margin:0;color:var(--muted);font-size:16px;line-height:1.4}
 
+/* Diagnostica */
+#diag{left:50%;top:50%;transform:translate(-50%,-50%);width:min(560px,92vw);padding:18px 20px;display:none;z-index:30;font-size:16px;line-height:1.45}
+#diag.on{display:block}
+#diag b{display:inline-block;min-width:150px}
+#diag .si{color:var(--ok);font-weight:800} #diag .no{color:var(--bad);font-weight:800}
+
 /* Marker */
 .car{width:64px;height:64px;display:grid;place-items:center}
 .car svg{width:64px;height:64px;filter:drop-shadow(0 3px 6px rgba(0,0,0,.6))}
@@ -114,6 +120,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
 <button class="btn" id="recenter" title="Centra"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Centra</button>
 
 <div id="toast"></div>
+<div id="diag" class="panel"><div id="diagTxt"></div><button class="btn" id="diagClose" style="width:auto;height:48px;padding:0 18px;margin-top:10px">Chiudi</button></div>
 
 <script src="lib/maplibre-gl.js"></script>
 <script src="lib/pmtiles.js"></script>
@@ -127,6 +134,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
    - posizione stimata quando il GPS si perde (gallerie)
    ===================================================================== */
 
+const VERSIONE = '2026-12-25b';
+const STATS = {online:{ok:0,fail:0,last:''}, offline:{ok:0,vuote:0,fail:0,last:''}, glifi:{apk:0,rete:0,vuoti:0},
+               saltaOnlineFino:0, errMappa:''};
 const OFFLINE_BBOX = [12.30, 45.42, 14.60, 46.66];      // FVG + Slovenia occidentale
 const START = {center:[13.7768, 45.6495], zoom:14};      // Trieste
 const BASE_DIR = location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '');
@@ -176,14 +186,15 @@ function inOffline(z,x,y){
   const b=tileBounds(z,x,y), o=OFFLINE_BBOX;
   return !(b[2]<o[0]||b[0]>o[2]||b[3]<o[1]||b[1]>o[3]);
 }
-// Tessere "ibride": PRIMA internet (mappa completa di tutta Europa), se manca o è lenta → mappa offline FVG.
-// (La mappa offline copre un rettangolo che include anche un pezzo di Slovenia, ma con le sole strade
-//  italiane: per questo l'offline si usa solo come riserva.)
+// Tessere "ibride": PRIMA internet (mappa completa di tutta Europa), se manca o è lenta → mappa offline.
+// Se internet fallisce più volte di fila, per 60 secondi si va direttamente sull'offline (più veloce).
 // NB: all'offline NON si passa il segnale di annullamento (pmtiles condivide le letture tra tessere).
 const ONLINE_TIMEOUT = 4000;
+let failSeguiti = 0;
 maplibregl.addProtocol('ibrido', async (params, abort) => {
   const m=params.url.match(/ibrido:\/\/(\d+)\/(\d+)\/(\d+)/); const z=+m[1],x=+m[2],y=+m[3];
-  if(onlineTpl && navigator.onLine!==false){
+  const provaOnline = onlineTpl && navigator.onLine!==false && Date.now() > STATS.saltaOnlineFino;
+  if(provaOnline){
     const ctl=new AbortController();
     const t=setTimeout(()=>ctl.abort(), ONLINE_TIMEOUT);
     const stop=()=>ctl.abort();
@@ -191,17 +202,23 @@ maplibregl.addProtocol('ibrido', async (params, abort) => {
     try{
       const url=onlineTpl.replace('{z}',z).replace('{x}',x).replace('{y}',y);
       const r=await fetch(url,{signal:ctl.signal});
-      if(r.ok){ const data=await r.arrayBuffer(); clearTimeout(t); return {data}; }
+      if(r.ok){ const data=await r.arrayBuffer(); STATS.online.ok++; failSeguiti=0; return {data}; }
+      STATS.online.fail++; STATS.online.last='HTTP '+r.status; failSeguiti++;
     }catch(e){
       if(abort&&abort.signal&&abort.signal.aborted) throw e;      // la mappa non serve più questa tessera
+      STATS.online.fail++; STATS.online.last=(e&&e.name==='AbortError')?'troppo lento':String(e&&e.message||e).slice(0,60); failSeguiti++;
     }finally{
       clearTimeout(t);
       if(abort&&abort.signal) abort.signal.removeEventListener('abort', stop);
     }
+    if(failSeguiti>=3){ STATS.saltaOnlineFino=Date.now()+60000; failSeguiti=0; }
   }
   if(offline && inOffline(z,x,y)){
-    try{ const r=await offline.getZxy(z,x,y); if(r&&r.data) return {data:r.data}; }
-    catch(e){ throw new Error('tessera non disponibile'); }        // riproverà più tardi
+    try{
+      const r=await offline.getZxy(z,x,y);
+      if(r&&r.data){ STATS.offline.ok++; return {data:r.data}; }
+      STATS.offline.vuote++;
+    }catch(e){ STATS.offline.fail++; STATS.offline.last=String(e&&e.message||e).slice(0,80); throw new Error('tessera non disponibile'); }
   }
   return {data:new ArrayBuffer(0)};
 });
@@ -213,14 +230,12 @@ maplibregl.addProtocol('glifi', async (params) => {
   const m=params.url.match(/glifi:\/\/(.+)\/(\d+-\d+)\.pbf/);
   if(!m) return {data:new ArrayBuffer(0)};
   const font=decodeURIComponent(m[1]), range=m[2];
-  const file='mappa/fonts/'+font+'/'+range+'.pbf';
-  if(hasAndroid(file)){
-    try{ const b64=window.AndroidMap.read(file,0,1048576); if(b64) return {data:b64ToBuf(b64)}; }catch(e){}
-  }
+  // (dall'APK si leggono solo tramite la pagina: la lettura diretta a pezzi non conosce la fine del file)
   try{
     const r=await fetch(BASE_DIR+'fonts/'+encodeURIComponent(font)+'/'+range+'.pbf');
-    if(r.ok) return {data:await r.arrayBuffer()};
+    if(r.ok){ STATS.glifi.rete++; return {data:await r.arrayBuffer()}; }
   }catch(e){}
+  STATS.glifi.vuoti++;
   return {data:new ArrayBuffer(0)};
 });
 
@@ -550,6 +565,35 @@ $('recenter').onclick=()=>{following=true;$('recenter').classList.remove('on');u
 $('bNav').onclick=()=>$('navPanel').classList.toggle('on');
 map.on('idle',()=>{ if(pos) updateStreet(); });
 map.on('dragstart',()=>{following=false;$('recenter').classList.add('on')});
+
+/* ---------------- Diagnostica (5 tocchi sulla velocità) ---------------- */
+function yn(v){return v?'<span class="si">SÌ</span>':'<span class="no">NO</span>'}
+function renderDiag(){
+  const chrome=(navigator.userAgent.match(/Chrome\/(\d+)/)||[])[1]||'?';
+  let tessere=0; try{ tessere=Object.values(map.style.sourceCaches.base._tiles).filter(t=>t.state==='loaded'&&Object.keys(t.buckets||{}).length).length; }catch(e){}
+  $('diagTxt').innerHTML = `
+  <div style="font-size:20px;font-weight:900;margin-bottom:8px">Controllo mappa</div>
+  <div><b>Versione</b>${VERSIONE} · ${location.host.includes('androidplatform')?'copia nell\'APK':'online'}</div>
+  <div><b>Internet</b>${yn(navigator.onLine!==false)} · indirizzo mappa: ${yn(!!onlineTpl)}</div>
+  <div><b>Mappa online</b>ok ${STATS.online.ok} · errori ${STATS.online.fail} ${STATS.online.last?('('+STATS.online.last+')'):''}${Date.now()<STATS.saltaOnlineFino?' · in pausa':''}</div>
+  <div><b>Mappa offline</b>${yn(!!offline)} · ok ${STATS.offline.ok} · vuote ${STATS.offline.vuote} · errori ${STATS.offline.fail} ${STATS.offline.last?('('+STATS.offline.last+')'):''}</div>
+  <div><b>Lettore APK</b>${yn(!!window.AndroidMap)} · GPS APK ${yn(!!window.AndroidGeo)}</div>
+  <div><b>Caratteri</b>APK ${STATS.glifi.apk} · rete ${STATS.glifi.rete} · mancanti ${STATS.glifi.vuoti}</div>
+  <div><b>Preferenziali</b>${yn(!!prefUrl)}</div>
+  <div><b>Pezzi disegnati</b>${tessere} · zoom ${map.getZoom().toFixed(1)}</div>
+  <div><b>Posizione</b>${pos?pos.lat.toFixed(5)+', '+pos.lng.toFixed(5):'—'} · dentro offline ${yn(pos&&pos.lng>=OFFLINE_BBOX[0]&&pos.lng<=OFFLINE_BBOX[2]&&pos.lat>=OFFLINE_BBOX[1]&&pos.lat<=OFFLINE_BBOX[3])}</div>
+  <div><b>Browser</b>Chrome ${chrome} · WebGL2 ${yn(!!document.createElement('canvas').getContext('webgl2'))}</div>
+  ${STATS.errMappa?'<div><b>Errore</b>'+STATS.errMappa+'</div>':''}`;
+}
+let diagTimer=null;
+function openDiag(){ renderDiag(); $('diag').classList.add('on'); clearInterval(diagTimer); diagTimer=setInterval(renderDiag,1500); }
+$('diagClose').onclick=()=>{ $('diag').classList.remove('on'); clearInterval(diagTimer); };
+let taps=0, tapT=null;
+$('speedBox').addEventListener('click',()=>{ taps++; clearTimeout(tapT); tapT=setTimeout(()=>taps=0,1500); if(taps>=5){taps=0;openDiag();} });
+map.on('error',e=>{ const m=String(e&&e.error&&e.error.message||''); if(m && !/tessera non disponibile|AbortError|aborted/i.test(m)) STATS.errMappa=m.slice(0,120); });
+// Se dopo 15 secondi non si vede nessun pezzo di mappa, apre da solo il controllo
+setTimeout(()=>{ let n=0; try{ n=Object.values(map.style.sourceCaches.base._tiles).filter(t=>t.state==='loaded'&&Object.keys(t.buckets||{}).length).length; }catch(e){}
+  if(!n) openDiag(); }, 15000);
 
 /* ---------------- Avvio ---------------- */
 (async function start(){

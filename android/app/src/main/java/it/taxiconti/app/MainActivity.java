@@ -66,6 +66,7 @@ public class MainActivity extends Activity {
     private WebViewAssetLoader assetLoader;
     private final Map<String, FileChannel> channels = new HashMap<>();
     private final Map<String, Long> starts = new HashMap<>();
+    private final Map<String, Long> lengths = new HashMap<>();
 
     // Richiesta di posizione della pagina, in attesa della risposta dell'utente
     private String pendingGeoOrigin;
@@ -375,8 +376,13 @@ public class MainActivity extends Activity {
                     ch = new FileInputStream(fd.getFileDescriptor()).getChannel();
                     channels.put(name, ch);
                     starts.put(name, fd.getStartOffset());
+                    lengths.put(name, fd.getLength());
                 }
                 start = starts.get(name);
+                // mai oltre la fine del file (dopo ci sono gli altri file dell'APK)
+                long size = lengths.get(name);
+                if (offset >= size) return "";
+                if (offset + length > size) length = (int) (size - offset);
             }
             ByteBuffer buf = ByteBuffer.allocate(length);
             long p = start + offset;
